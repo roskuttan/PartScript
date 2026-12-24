@@ -29,9 +29,12 @@ The gearbox above is [examples/gearbox.kern](examples/gearbox.kern).
 
 ## Install
 
-Needed: [Rust](https://rustup.rs), git and bash (on Windows: Git Bash). About ten minutes, most of it
-for building the kernel once.
+Needed: [Rust](https://rustup.rs), git and bash (on Windows: Git Bash). The first build compiles the
+whole kernel and takes a while: 23 minutes on a computer with 12 threads that was busy with other work.
 
+```bash
+git clone https://github.com/roskuttan/PartScript.git && cd PartScript
+```
 ```bash
 ./kernel/setup.sh
 ```
@@ -47,10 +50,15 @@ kern run --out . examples/plate.kern
 
 ## Let an AI use it
 
-**Claude Code**: copy the folder [skill/partscript](skill/partscript) to `~/.claude/skills/`. Then ask
-for a part in plain words: "a wall holder for a 32 mm pipe with two M4 screws, for my 3D printer". The
-skill teaches Claude the language, and to look at its own part and measure it before it says it is
-done.
+**Claude Code**: copy the [skill](skill/partscript/SKILL.md) to your own skills:
+
+```bash
+mkdir -p ~/.claude/skills && cp -r skill/partscript ~/.claude/skills/
+```
+
+Then ask in a new conversation for a part in plain words: "a wall holder for a 32 mm pipe with two M4
+screws, for my 3D printer". The skill teaches Claude the language, and to look at its own part and
+measure it before it says it is done.
 
 **Any program that speaks MCP**: start `kern serve --out FOLDER` as a server. It has three tools:
 `guide` (the language on one page), `run`, and `edit`, which sends only what changed and computes only
