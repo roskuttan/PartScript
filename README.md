@@ -1,8 +1,8 @@
 # PartScript
 
-A small language for real 3D parts, made so that an AI can write it in few words and people can read
-it. The program `kern` turns a script into exact solids and writes STEP, STL, 3MF and pictures. It runs
-on your own computer, without a window.
+PartScript is a small scripting language for 3D parts. An AI can write it in few words, and people can
+still read it. The program `kern` turns a script into exact solids and writes STEP, STL, 3MF and
+pictures. It runs on your own computer and has no window.
 
 ![A planetary gearbox from a script of 95 lines, seen from four sides](docs/pictures/gearbox.png)
 
@@ -25,12 +25,13 @@ exported plate.step
 exported plate.png
 ```
 
-The gearbox above is [examples/gearbox.kern](examples/gearbox.kern).
+The script for the gearbox in the picture is [examples/gearbox.kern](examples/gearbox.kern).
 
 ## Install
 
-Needed: [Rust](https://rustup.rs), git and bash (on Windows: Git Bash). The first build compiles the
-whole kernel and takes a while: 23 minutes on a computer with 12 threads that was busy with other work.
+You need [Rust](https://rustup.rs), git and bash (on Windows: Git Bash). The first build compiles the
+whole kernel, so it takes a while: 23 minutes on a computer with 12 threads that was busy with other
+work.
 
 ```bash
 git clone https://github.com/roskuttan/PartScript.git && cd PartScript
@@ -64,11 +65,11 @@ measure it before it says it is done.
 `guide` (the language on one page), `run`, and `edit`, which sends only what changed and computes only
 what depends on it. A picture that a script exports comes with the answer.
 
-**Anything else**: `kern guide` prints that page; put it into the prompt.
+**Anything else**: `kern guide` prints that page, and you put it into the prompt.
 
-## How short, how good
+## Length and accuracy
 
-Twelve small parts, written in three languages, each as short as good style allows:
+We wrote the same twelve small parts in three languages, each as short as good style allows:
 
 | | Tokens | |
 |---|---:|---|
@@ -76,31 +77,36 @@ Twelve small parts, written in three languages, each as short as good style allo
 | CadQuery | 1,584 | 1.9 times as many |
 | OpenSCAD | 1,672 | 2.0 times as many |
 
-The guide costs about 1,640 tokens once in each conversation, so the saving starts after about 27
-such parts, or fewer large ones. Models already know the other two languages, and must read this one.
+Models already know the other two languages, but they have to read our guide first. That costs about
+1,640 tokens once in each conversation, so PartScript starts to save tokens after about 27 parts of
+this size, or fewer large ones.
 
-Claude Haiku 5.5, a small model that had never seen the language, got 224 of 234 tasks right: volume
-to a millionth, outer sizes to 0.001 mm, valid solids. How this was measured, and where it went wrong:
-[docs/LANGUAGE-MEASURED.md](docs/LANGUAGE-MEASURED.md).
+Claude Haiku 5.5, a small model that had never seen the language, got 224 of 234 attempts right. An
+attempt counts as right if the volume matches to a millionth, the outer sizes match to 0.001 mm and
+the solid is valid. [docs/LANGUAGE-MEASURED.md](docs/LANGUAGE-MEASURED.md) says how we measured this
+and what went wrong in the others.
 
 ## What it can do
 
-Boxes, cylinders, cones, balls, rings; 2D outlines with arcs and splines that are extruded, turned,
-swept or lofted; joins, cuts, rounds, chamfers, shells, drafts, holes with counterbore and
-countersink; patterns; selecting edges and faces by words such as `top`, `outer` or `concave`;
-measuring, distance and overlap; loading STEP files and tables of numbers. All of it: [docs/LANGUAGE.md](docs/LANGUAGE.md).
+You start with boxes, cylinders, cones, balls and rings, or with 2D outlines of lines, arcs and splines
+that you extrude, turn, sweep or loft. You can join and cut them, add rounds, chamfers, shells and
+drafts, repeat them in patterns, and drill holes with counterbore or countersink. You pick edges and
+faces by words such as `top`, `outer` or `concave`. A script can also measure parts, check distance
+and overlap, and load STEP files and tables of numbers. The whole language is in
+[docs/LANGUAGE.md](docs/LANGUAGE.md).
 
-A print file is compared with the exact body before it is written. If a wall is missing or the surface
-is not closed, you get an error and no file.
+Before `kern` writes a print file, it compares it with the exact body. If a wall is missing or the
+surface isn't closed, you get an error and no file.
 
 ## What it cannot do yet
 
-- No sketches with constraints, no threads as a ready-made command, no assemblies with joints.
+- There are no sketches with constraints, no ready-made command for threads and no assemblies with
+  joints.
 - `hull` works on 2D outlines, not on solids.
-- STEP is the only CAD format that it reads. No DXF and no SVG yet.
-- Parts with hundreds of rounded edges take seconds; rounds and chamfers are the slow part. `dist`
+- STEP is the only CAD format it reads. It can't read DXF or SVG yet.
+- Parts with hundreds of rounded edges take seconds, because rounds and chamfers are slow. `dist`
   between bodies with hundreds of curved faces, such as gears, takes seconds too.
-- The language is new. Names may still change before version 1.
+- The language is new, and names may still change before version 1.
 
 ## What is where
 
@@ -114,9 +120,9 @@ is not closed, you get an error and no file.
 | `skill/` | the skill for Claude Code |
 | `tools/tokens` | counts the tokens of the twelve parts in all three languages |
 
-Everything is Rust. Apart from the kernel, `rayon` is the only library used.
+It's all written in Rust. Apart from the kernel, `rayon` is the only library.
 
-Test it all:
+To run all tests:
 
 ```bash
 cargo test --workspace --locked
@@ -124,7 +130,7 @@ cargo test --workspace --locked
 
 ## Licence
 
-[Apache 2.0](LICENSE): use it, change it, build it into your own software. The kernel is
-[OCCT-Rust](https://github.com/Thrivima-Labs/OCCT-Rust) by Thrivima, a port of Open CASCADE, under the
-LGPL 2.1 with the Open CASCADE exception. If you pass on a program with the kernel in it, its licence
-asks you to offer the source of the kernel too; [NOTICE](NOTICE) says how.
+PartScript is under [Apache 2.0](LICENSE): use it, change it, build it into your own software. The
+kernel is [OCCT-Rust](https://github.com/Thrivima-Labs/OCCT-Rust) by Thrivima, a port of Open CASCADE,
+under the LGPL 2.1 with the Open CASCADE exception. If you pass on a program with the kernel in it, its
+licence asks you to offer the source of the kernel too. [NOTICE](NOTICE) says how.

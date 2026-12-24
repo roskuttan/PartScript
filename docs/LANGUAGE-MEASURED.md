@@ -1,9 +1,9 @@
-# How short, how fast, how easy to learn
+# Length, time and accuracy
 
-Measured on 23 and 24 December 2026 with OCCT-Rust 0225436 and the first 17 changes in
-`kernel/patches`. Some of the parts fail without `0014` to `0017`: two for rounded and bevelled rims,
-one for the STEP reader, one for bosses and balls. The scripts and tasks are in
-`tools/`, so all of it can be run again.
+We measured this on 23 and 24 December 2026 with OCCT-Rust 0225436 and the first 17 changes in
+`kernel/patches`. Some of the parts fail without `0014` to `0017`: two of these are for rounded and
+bevelled rims, one is for the STEP reader and one for bosses and balls. The scripts and tasks are in
+`tools/`, so you can run all of it again.
 
 ## Tokens
 
@@ -29,8 +29,8 @@ scripts end by writing a file.
 That is 53 % of CadQuery and 50 % of OpenSCAD.
 
 - Counted with OpenAI's `o200k_base`. Other models split text differently.
-- Only the length is compared. The `kern` scripts were run; the others were not, because
-  neither program was installed.
+- This compares only the length. We ran the `kern` scripts but not the others, because neither
+  program was installed.
 - A model has to read the guide (`LANGUAGE-LLM.md`, 1,643 tokens) once per conversation, while
   it knows CadQuery and OpenSCAD from its training. With 62 tokens saved per part, the guide
   has paid for itself after 27 parts of this size. Longer parts save more.
@@ -42,21 +42,21 @@ for all of them, from starting the program to the finished STEP file (best of ei
 Starting it takes 2 to 3 ms of that. While other work keeps all cores busy, all twelve take
 1.3 s.
 
-A larger part, a link with ribs (99 faces, test `a_link_with_ribs`), takes 1.4 to 2.4 s on the busy machine. Nine tenths of that are its rounds
-and chamfers, which are slow in the port.
+A larger part, a link with ribs (99 faces, test `a_link_with_ribs`), takes 1.4 to 2.4 s on the busy
+machine. Nine tenths of that go into its rounds and chamfers, which are slow in the port.
 
-## Can a model write it at first sight?
+## A model that has never seen it
 
-The language was improved between the runs, so the table names five versions. Pictures and the check
-of print files came after the fifth and were not part of any run.
+We improved the language between the runs, so the table names five versions. Pictures and the check of
+print files came after the fifth and were not part of any run.
 
 Claude Haiku 5.5, a small and fast model, got the `kern` tools, a description of a part in
 plain words, and nothing else. It had never seen the language. The parts come with volumes and
 outer sizes worked out by hand. A part counts as right if the exported STEP file has that
 volume to a millionth and those sizes to 0.001 mm, is valid, and has the right number of
-solids. The 224 right attempts with the fifth version were also compared with each other: those at the same part
-have the same surface area, and their centre of mass lies at the same place within the part. Where the
-part itself lies differs, because some descriptions leave that open.
+solids. We also compared the 224 right attempts with the fifth version with each other: those at the
+same part have the same surface area, and their centre of mass lies at the same place within the part.
+Where the part itself lies differs, because some descriptions leave that open.
 
 | Language | Group of parts | Right | With the first script | Output tokens | Seconds |
 |---|---|---:|---:|---:|---:|
@@ -82,8 +82,8 @@ part itself lies differs, because some descriptions leave that open.
 
 Each group has 13 parts, and each part was tried three times, so 39 is the most. Tokens and
 seconds are per attempt and include the model's thinking. How busy the computer was with other work
-differed, so the seconds compare only roughly. Bold are the honest scores: the group was new then,
-and nothing in the language had been changed because of it.
+differed, so the seconds compare only roughly. The bold scores are the honest ones: that group was new
+at the time, and we had not changed anything in the language because of it.
 
 Nine attempts were wrong with the second version. In five of them the model had calculated a position or a
 size by hand and rounded it, such as 18.33 for `sqrt(20**2-8**2)`. Faces then missed each other by
@@ -91,16 +91,17 @@ a hair, or a length was off by 0.0004 mm. The other four were a keyway 2 mm too 
 in another way than meant, a bore along y instead of x, and a lid beside its box instead of above
 it.
 
-The third version names numbers that look rounded in a warning, and sizes that are almost round as well. Faces
-that miss each other by a hair are joined where that is possible, and the answer says by how much
-they miss. Cylinders and cones can be laid along x or y directly (`axis=X`). Of its 156 attempts one
-was wrong: the model had put a drill 2 mm too high, so a hole was 13 deep instead of 15.
+The third version warns about numbers that look rounded, and about sizes that are almost round. Faces
+that miss each other by a hair are joined where that is possible, and the answer says by how much they
+miss. Cylinders and cones can be laid along x or y directly (`axis=X`). One of its 156 attempts was
+wrong: the model had put a drill 2 mm too high, so a hole was 13 deep instead of 15.
 
-Chance moves these scores by several parts. A state between the third version and the fourth version, with only some of the
-changes, got 148 of the same 156 right. Three of its eight misses were the bushing of `fresh`: "30 in
-diameter" was read as 30 inches. Tried twelve more times each, the third version read it so four times and the
-later state five times, so the 39 of 39 for `fresh` were partly luck. Since the fourth version the tool says that
-sizes are in mm. Its scores are therefore not strictly comparable with the older ones.
+Chance moves these scores by several parts. A state between the third and the fourth version, with only
+some of the changes, got 148 of the same 156 right. Three of its eight misses were the bushing of
+`fresh`: the model read "30 in diameter" as 30 inches. In twelve more tries each, that happened four
+times with the third version and five times with the later state, so the 39 of 39 for `fresh` were
+partly luck. Since the fourth version the tool says that sizes are in mm, so its scores are not
+strictly comparable with the older ones.
 
 With the fourth version, one attempt each at a cover, a bowl, an elbow and a standoff was wrong. The model had
 built a countersink itself, 5.9 wide at the surface instead of 9; put a solid foot under a bowl that
@@ -108,8 +109,8 @@ was hollow already; made a pipe 30 too long; and let two bodies overlap by 0.001
 CAD languages. The guide now says that `wide` of `csink=` is the diameter at the surface, and that
 bodies may just touch.
 
-With the fifth version, ten of 234 attempts were wrong. All ten were slips in the model's own geometry or in how
-it read the description, and none came from misunderstanding the language:
+With the fifth version, ten of 234 attempts were wrong. All ten were slips in the model's own geometry
+or in how it read the description. None came from misunderstanding the language:
 
 - The wall of a cone was measured square to its surface and not square to the axis (twice).
 - The foot of a bowl filled the bowl, or stood out inside it (twice).
@@ -143,5 +144,5 @@ cd tools/tokens && cargo run --release -- parts/*.kern parts/*.py parts/*.scad
 cd tools/trial && cargo run --release -- ../../target/release/kern final.txt out --times 3
 ```
 
-The last one starts the `claude` command and uses up tokens of its account. If a limit of the
-account is reached, it says so and measures nothing.
+The last one starts the `claude` command and uses tokens of your account. If the account reaches a
+limit, it says so and measures nothing.
