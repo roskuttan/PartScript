@@ -1,0 +1,2 @@
+b=cylinder(40,4)
+b.hole(4.5,at=ring(6,32),csink=[9,90])

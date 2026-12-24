@@ -1,0 +1,224 @@
+From caea1bb0bdd465e50d0ad517f31fe988cac18eff Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:43:58 +0530
+Subject: [PATCH 19/20] gprop: integrate the faces of a solid side by side
+
+What a face adds to a volume does not depend on the other faces, so the
+faces are shared out to the cores and their parts added in the old order.
+The result has the same bits as before, whatever the number of threads.
+Solids with fewer than 12 faces stay on the calling thread. The way with
+an error estimate is not changed.
+
+face_volumes gives the parts of single faces, seen from one point.
+
+Test: volumes, areas and centres are the same to the last bit on 1, 2, 3,
+8 and 32 threads.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ Cargo.lock                              |  1 +
+ crates/occt-gprop/Cargo.toml            |  1 +
+ crates/occt-gprop/src/brep_gprop.rs     | 68 ++++++++++++++++++++-----
+ crates/occt-gprop/tests/side_by_side.rs | 63 +++++++++++++++++++++++
+ 4 files changed, 121 insertions(+), 12 deletions(-)
+ create mode 100644 crates/occt-gprop/tests/side_by_side.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 454677e..3b91775 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -435,6 +435,7 @@ dependencies = [
+  "occt-geom",
+  "occt-gp",
+  "occt-math",
++ "occt-parallel",
+  "occt-testkit",
+  "occt-topo",
+  "serde_json",
+diff --git a/crates/occt-gprop/Cargo.toml b/crates/occt-gprop/Cargo.toml
+index 146fe28..d6be91b 100644
+--- a/crates/occt-gprop/Cargo.toml
++++ b/crates/occt-gprop/Cargo.toml
+@@ -12,6 +12,7 @@ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+ occt-geom = { path = "../occt-geom" }
+ occt-topo = { path = "../occt-topo" }
++occt-parallel = { path = "../occt-parallel" }
+ 
+ [dev-dependencies]
+ occt-testkit = { path = "../occt-testkit" }
+diff --git a/crates/occt-gprop/src/brep_gprop.rs b/crates/occt-gprop/src/brep_gprop.rs
+index 689e5d0..5f73528 100644
+--- a/crates/occt-gprop/src/brep_gprop.rs
++++ b/crates/occt-gprop/src/brep_gprop.rs
+@@ -155,6 +155,31 @@ fn faces_of(s: &Shape, avoid: Option<ShapeEnum>) -> Vec<Face> {
+     v
+ }
+ 
++/// Fewer faces than this are integrated on the calling thread: starting others would take longer than the work.
++const WORTH_THREADS: usize = 12;
++
++/// The part of every face, seen from `ref_pnt`, without an error estimate. The faces do not depend on each other, so
++/// they run side by side; the parts come back in the order of the faces.
++fn volume_parts(faces: &[&Face], ref_pnt: Pnt) -> Vec<Result<GProps>> {
++    let init = || (Vinert::new(ref_pnt), GFace::new(false), Domain::default());
++    let mut items = faces.to_vec();
++    occt_parallel::map_mut(faces.len() >= WORTH_THREADS, &mut items, &mut init(), init, |(g, bf, bd), _, f| {
++        bf.load_face(f)?;
++        if f.nb_children() == 0 {
++            g.perform_natural(bf, None)?;
++        } else {
++            bd.init_face(f);
++            g.perform_domain(bf, bd, None)?;
++        }
++        Ok(g.props)
++    })
++}
++
++/// Whether the face takes part in a volume: it has a surface and a side.
++fn has_side(f: &Face) -> bool {
++    has_surface(f) && matches!(f.orientation(), Orientation::Forward | Orientation::Reversed)
++}
++
+ /// volumePropertiesFaces
+ fn volume_properties_faces(
+     faces: &[Face],
+@@ -164,11 +189,28 @@ fn volume_properties_faces(
+     skip_shared: bool,
+ ) -> Result<f64> {
+     let mut error_max = 0.0f64;
++    let mut fwd = MapOfShape::default();
++    let mut rvs = MapOfShape::default();
++    if eps >= 1.0 {
++        let mut todo = Vec::with_capacity(faces.len());
++        for f in faces {
++            let seen = match f.orientation() {
++                Orientation::Forward => skip_shared && !fwd.add(f),
++                Orientation::Reversed => skip_shared && !rvs.add(f),
++                _ => true,
++            };
++            if !seen && has_side(f) {
++                todo.push(f);
++            }
++        }
++        for part in volume_parts(&todo, ref_pnt) {
++            props.add(&part?, 1.0)?;
++        }
++        return Ok(error_max);
++    }
+     let mut g = Vinert::new(ref_pnt);
+     let mut bf = GFace::new(false);
+     let mut bd = Domain::default();
+-    let mut fwd = MapOfShape::default();
+-    let mut rvs = MapOfShape::default();
+     for f in faces {
+         let ori = f.orientation();
+         let is_fwd = ori == Orientation::Forward;
+@@ -185,16 +227,10 @@ fn volume_properties_faces(
+             if !natural {
+                 bd.init_face(f);
+             }
+-            if eps < 1.0 {
+-                g.perform_eps(&mut bf, &mut bd, None, eps)?;
+-                let e = g.epsilon();
+-                if error_max < e {
+-                    error_max = e;
+-                }
+-            } else if natural {
+-                g.perform_natural(&bf, None)?;
+-            } else {
+-                g.perform_domain(&mut bf, &mut bd, None)?;
++            g.perform_eps(&mut bf, &mut bd, None, eps)?;
++            let e = g.epsilon();
++            if error_max < e {
++                error_max = e;
+             }
+             props.add(&g.props, 1.0)?;
+         }
+@@ -338,6 +374,14 @@ pub fn volume_properties(s: &Shape, only_closed: bool, skip_shared: bool) -> Res
+     Ok(props)
+ }
+ 
++/// What each face adds to the volume of its solid, seen from `at`. The faces of a closed solid add up to its volume,
++/// whatever the point is, as long as it is the same for all of them.
++pub fn face_volumes(faces: &[Face], at: Pnt) -> Result<Vec<f64>> {
++    let todo: Vec<&Face> = faces.iter().filter(|f| has_side(f)).collect();
++    let mut parts = volume_parts(&todo, at).into_iter();
++    faces.iter().map(|f| if has_side(f) { parts.next().map_or(Ok(0.0), |p| Ok(p?.mass())) } else { Ok(0.0) }).collect()
++}
++
+ /// BRepGProp::VolumeProperties(S, Props, Eps, OnlyClosed, SkipShared): returns the largest error estimate.
+ pub fn volume_properties_eps(
+     s: &Shape,
+diff --git a/crates/occt-gprop/tests/side_by_side.rs b/crates/occt-gprop/tests/side_by_side.rs
+new file mode 100644
+index 0000000..4a72bc6
+--- /dev/null
++++ b/crates/occt-gprop/tests/side_by_side.rs
+@@ -0,0 +1,63 @@
++//! The faces of a solid are integrated on several threads. The answer has to be the same number, bit for bit, as on one.
++
++use std::sync::Arc;
++
++use occt_geom::{SphericalSurface, Surface, ToroidalSurface};
++use occt_gp::{Ax2, Ax3, Dir, Pnt};
++use occt_gprop::{brep_gprop, volume_properties, GProps};
++use occt_topo::{Builder, Face, Shape};
++
++/// Closed faces of many sizes, some of them turned inside out: enough for every thread to get some.
++fn many_faces() -> Vec<Shape> {
++    (0..60)
++        .map(|i| {
++            let k = i as f64;
++            let at = Pnt::new(17.0 * k, 3.1 * k - 40.0, (k * 0.7).sin() * 25.0);
++            let ax = Ax3::from(&Ax2::from_pnt_dir(at, Dir::new(1.0 + k, 2.0, 3.0 - 0.1 * k).unwrap()));
++            let s = if i % 3 == 0 {
++                Surface::Sphere(SphericalSurface::new(ax, 1.0 + 0.3 * k).unwrap())
++            } else {
++                Surface::Torus(ToroidalSurface::new(ax, 6.0 + 0.2 * k, 1.0 + 0.05 * k).unwrap())
++            };
++            let f = Builder.make_face(Some(Arc::new(s)), 1e-7).into_shape();
++            if i % 7 == 0 { f.reversed() } else { f }
++        })
++        .collect()
++}
++
++fn bits(g: &GProps) -> Vec<u64> {
++    let (c, m) = (g.centre_of_mass(), g.matrix_of_inertia());
++    let mut v = vec![g.mass(), c.x(), c.y(), c.z()];
++    for r in 1..=3 {
++        for k in 1..=3 {
++            v.push(m.value(r, k).unwrap());
++        }
++    }
++    v.into_iter().map(f64::to_bits).collect()
++}
++
++#[test]
++fn every_number_of_threads_gives_the_same_bits() {
++    let faces = many_faces();
++    let mut all = Builder.make_compound().into_shape();
++    for f in &faces {
++        Builder.add(&mut all, f).unwrap();
++    }
++    occt_parallel::set_threads(1);
++    let one = volume_properties(&all, false, false).unwrap();
++    let shared = volume_properties(&all, false, true).unwrap();
++    for n in [2, 3, 8, 32] {
++        occt_parallel::set_threads(n);
++        for _ in 0..5 {
++            assert_eq!(bits(&volume_properties(&all, false, false).unwrap()), bits(&one), "{n} threads");
++            assert_eq!(bits(&volume_properties(&all, false, true).unwrap()), bits(&shared), "{n} threads, shared skipped");
++        }
++    }
++    // Each face alone, seen from any one point, adds up to the same volume: every face here is closed.
++    let list: Vec<Face> = faces.iter().map(|f| occt_topo::topods::face(f).unwrap()).collect();
++    for at in [Pnt::new(0.0, 0.0, 0.0), Pnt::new(300.0, -80.0, 12.0)] {
++        let sum: f64 = brep_gprop::face_volumes(&list, at).unwrap().iter().sum();
++        assert!((sum - one.mass()).abs() < 1e-8 * one.mass().abs(), "{sum} against {}", one.mass());
++    }
++    occt_parallel::set_threads(0);
++}
+-- 
+2.53.0
+

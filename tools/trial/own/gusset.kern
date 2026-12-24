@@ -1,0 +1,2 @@
+c=[[0,0],[60,0],[0,40]]
+b=(hull(circle(8).at(c))-circle(3).at(c)).extrude(5)

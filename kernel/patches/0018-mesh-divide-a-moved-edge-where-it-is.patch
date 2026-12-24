@@ -1,0 +1,96 @@
+From cbcb934afe52313d4b5b18241b16ca03ff0d2a03 Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:34:10 +0530
+Subject: [PATCH] mesh: divide a moved edge where it is
+
+The points between the ends of an edge were taken from its bare curve, which
+lies where the edge was before its location moved it. The two rims of an
+extruded face share one circle in two places, so the wall of every hole and
+boss that was extruded collapsed onto the lower rim, on screen and in STL
+files. The whole adaptor of the edge, which knows the location, is used now
+wherever there is one.
+
+Test: a cylinder that was turned and moved by its location has all points of
+its rims on the rims. It failed before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/occt-mesh/src/edge_discret.rs       |  8 ++++--
+ crates/occt-mesh/tests/occt_regressions.rs | 29 +++++++++++++++++++++-
+ 2 files changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/crates/occt-mesh/src/edge_discret.rs b/crates/occt-mesh/src/edge_discret.rs
+index 2368f9c..f7d9400 100644
+--- a/crates/occt-mesh/src/edge_discret.rs
++++ b/crates/occt-mesh/src/edge_discret.rs
+@@ -14,7 +14,7 @@ use occt_extrema2::curve::AdCurve;
+ use occt_extrema2::locate_ext_pc::LocateExtPC;
+ use occt_geom::geom2d::{GeomCurve2d, HCurve2d};
+ use occt_geom::{CurveType, GeomSurface, HSurface, Surface, SurfaceType};
+-use occt_gp::{precision, Pnt, Pnt2d, Vec3, XYZ};
++use occt_gp::{precision, Pnt, Pnt2d, TrsfForm, Vec3, XYZ};
+ use occt_topo::brep::tool as bt;
+ use occt_topo::top_abs::{Orientation, ShapeEnum};
+ use occt_topo::top_exp::{self, Explorer};
+@@ -26,8 +26,12 @@ use crate::data::{
+ use crate::error::{Error, Result};
+ use crate::shape_tool::{check_and_update_flags, compute_edge_deflection};
+ 
+-/// Wrapper around `BRepAdaptorCurve` converted to `CurveAdaptor` for `GCPnts`.
++/// Wrapper around `BRepAdaptorCurve` converted to `CurveAdaptor` for `GCPnts`. An edge that was moved by its location
++/// keeps the whole adaptor: the bare curve lies where the edge was before.
+ fn to_curve_adaptor(c: &BRepAdaptorCurve) -> CurveAdaptor {
++    if c.trsf().form() != TrsfForm::Identity {
++        return CurveAdaptor::from(c.clone());
++    }
+     if c.is_curve_on_surface() {
+         if let Some(cos) = c.curve_on_surface() {
+             return CurveAdaptor::OnSurface(Box::new(cos.clone()));
+diff --git a/crates/occt-mesh/tests/occt_regressions.rs b/crates/occt-mesh/tests/occt_regressions.rs
+index 0bae536..030ff57 100644
+--- a/crates/occt-mesh/tests/occt_regressions.rs
++++ b/crates/occt-mesh/tests/occt_regressions.rs
+@@ -4,8 +4,10 @@ use std::sync::Arc;
+ use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
+ use occt_geom::geom2d::{Circle2d, Curve2d};
+ use occt_geom::{BSplineSurface, Surface};
+-use occt_gp::{Ax2d, Dir2d, Pnt, Pnt2d};
++use occt_gp::{Ax1, Ax2d, Dir, Dir2d, Pnt, Pnt2d, Trsf, Vec3};
+ use occt_mesh::{IncrementalMesh, Parameters, STATUS_FAILURE};
++use occt_prim::api::MakeOneAxis;
++use occt_topo::top_loc::Location;
+ 
+ fn make_curved_bicubic_bspline_face(
+     scale: f64,
+@@ -229,3 +231,28 @@ fn occt_issue_1906_coarse_bspline_face_triangulation() {
+         }
+     }
+ }
++
++/// The points along an edge that was moved by its location follow the edge, as both rims of an extruded face do that
++/// share one circle in two places.
++#[test]
++fn edges_of_a_moved_shape_are_divided_where_they_are() {
++    let solid = MakeOneAxis::cylinder(5.0, 10.0).solid().unwrap();
++    let mut turn = Trsf::new();
++    turn.set_rotation(&Ax1::new(Pnt::new(1.0, 2.0, 3.0), Dir::new(1.0, 1.0, 0.5).unwrap()), 0.8);
++    let mut shift = Trsf::new();
++    shift.set_translation(&Vec3::new(40.0, -7.0, 12.0));
++    let place = shift.multiplied(&turn);
++    let moved = solid.as_shape().moved(&Location::new(&place));
++    let back = place.inverted().unwrap();
++    let mesh = IncrementalMesh::new(&moved, 0.02, false, 0.2);
++    assert_eq!(mesh.result().faces.len(), 3);
++    for (_, tri) in &mesh.result().faces {
++        let tri = tri.as_ref().unwrap();
++        assert!(tri.nb_triangles() > 20);
++        for p in &tri.nodes {
++            let q = p.transformed(&back);
++            assert!((q.x().hypot(q.y()) - 5.0).abs() < 1e-7, "{q:?} is not on the wall");
++            assert!(q.z().abs() < 1e-7 || (q.z() - 10.0).abs() < 1e-7, "{q:?} is not on the rim");
++        }
++    }
++}
+-- 
+2.53.0
+

@@ -1,0 +1,1 @@
+b=ngon(6,across=13).extrude(5)+poly([0,5],[4,5],[4,34],[3,35],[0,35]).revolve()

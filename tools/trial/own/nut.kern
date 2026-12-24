@@ -1,0 +1,1 @@
+b=ngon(6,across=19).extrude(10)-cylinder(6,10)-cone(6.75,6,.75)-cone(6,6.75,.75).at(z=9.25)

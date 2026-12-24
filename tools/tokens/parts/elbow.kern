@@ -1,0 +1,6 @@
+p=path([0,0,0],[0,0,60],[80,0,60],r=30)
+f=cylinder(25,6)
+f.hole(5,at=ring(4,19))
+b=circle(12).sweep(p)+[f,f.rotate(Y,90).at(74,0,60)]
+b-=circle(10).sweep(p)
+export(b,"elbow.step")

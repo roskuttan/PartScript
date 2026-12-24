@@ -1,0 +1,3 @@
+w=10+10*tan(30)
+b=poly([-10,0],[10,0],[w,10],[-w,10]).on(XZ).extrude(120,center=True)
+b.hole(5.5,at=[[0,y] for y in [-45,0,45]],csink=[10,90])

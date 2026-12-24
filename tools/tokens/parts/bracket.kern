@@ -1,0 +1,5 @@
+b=poly([0,0],[50,0],[50,5],[5,5],[5,40],[0,40]).on(XZ).extrude(30,center=True)
+b.fillet(4,concave)
+b.hole(5.5,at=[[20,0],[40,0]],on=bottom)
+b.hole(5.5,at=[0,25],on=left)
+export(b,"bracket.step")

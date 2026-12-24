@@ -1,0 +1,5 @@
+b=cylinder(20,15)
+b.fillet(3,top)
+b-=cylinder(4,15).at(ring(8,22))
+b-=cylinder(3,12)-box([2,-5,0],[5,5,12])
+export(b,"knob.step")

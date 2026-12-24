@@ -1,0 +1,10 @@
+b=box(100,60,30)
+b.fillet(6,Z)
+b.fillet(2,bottom)
+b.shell(2,top)
+p=grid(2,2,84,44)
+boss=cylinder(4,22).at(p,z=2)
+b+=boss
+b.hole(2.5,at=p,depth=15,on=boss)
+b.hole(12,at=[0,15],depth=5,on=right)
+export(b,"enclosure.step")

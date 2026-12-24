@@ -1,0 +1,5 @@
+b=box(80,60,10)
+b.fillet(5,Z)
+b.chamfer(1,top)
+b.hole(6.6,at=grid(2,2,60,40),cbore=[11,6])
+export(b,"plate.step")

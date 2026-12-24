@@ -1,0 +1,196 @@
+From 09a6b147ff571a73c51fbcd55ffda85b51b911f9 Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 16:25:02 +0530
+Subject: [PATCH 09/17] fillet, offset: write the same shape on every run
+
+Three builders looped over a HashMap, whose order changes with every map: the rounds
+and chamfers of a box, the rounds of a polyhedron, and a grown polyhedron. The same
+input came out with its faces in a different order each time.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../src/chfi3d/polyhedron_fillet.rs           |  5 +--
+ .../occt-fillet/src/chfi3d/solid_builder.rs   |  8 ++---
+ crates/occt-fillet/tests/occt_regressions.rs  | 32 +++++++++++++++++++
+ crates/occt-offset/src/shell_builders.rs      |  4 +--
+ .../tests/brep_bench_offset_shell.rs          | 30 ++++++++++++++---
+ 5 files changed, 66 insertions(+), 13 deletions(-)
+
+diff --git a/crates/occt-fillet/src/chfi3d/polyhedron_fillet.rs b/crates/occt-fillet/src/chfi3d/polyhedron_fillet.rs
+index 719a15d..4ebe8c7 100644
+--- a/crates/occt-fillet/src/chfi3d/polyhedron_fillet.rs
++++ b/crates/occt-fillet/src/chfi3d/polyhedron_fillet.rs
+@@ -15,7 +15,7 @@
+ //! - Apex splitting (e.g., rectangular pyramid where inset planes form a ridge)
+ //! - Vanishing faces (e.g., tapered block rounded past its top, corner-cut block rounded to/past its cut).
+ 
+-use std::collections::{HashMap, HashSet};
++use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::f64::consts::{FRAC_PI_2, PI};
+ use std::sync::Arc;
+ 
+@@ -492,7 +492,8 @@ fn build_convex_polyhedron_from_planes(
+     }
+ 
+     // Build half-edge map `(vi, vj) -> face_idx` and verify closed 2-manifold topology of `K'`.
+-    let mut he_to_face: HashMap<(usize, usize), usize> = HashMap::new();
++    // Sorted: the faces are built in this order, and a HashMap has another one every time.
++    let mut he_to_face: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+     for (fi, kf) in k_faces.iter().enumerate() {
+         let m = kf.verts.len();
+         for k in 0..m {
+diff --git a/crates/occt-fillet/src/chfi3d/solid_builder.rs b/crates/occt-fillet/src/chfi3d/solid_builder.rs
+index f17172f..40be6bd 100644
+--- a/crates/occt-fillet/src/chfi3d/solid_builder.rs
++++ b/crates/occt-fillet/src/chfi3d/solid_builder.rs
+@@ -11,7 +11,7 @@
+ //! `occt-geom`, `occt-bop`, `occt-sewing`, and `occt-gprop` to build watertight,
+ //! `BRepCheck`-valid solids with accurate history (`Generated`/`Modified`/`IsDeleted`).
+ 
+-use std::collections::{HashMap, HashSet};
++use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
+ use std::sync::Arc;
+ 
+@@ -1395,7 +1395,7 @@ fn build_box_general(
+     input: &Shape,
+     bx: &BoxGeom,
+     is_fillet: bool,
+-    selected: &HashMap<(usize, usize, usize), (f64, f64, Edge)>, // key -> (d_a, d_b, orig_edge)
++    selected: &BTreeMap<(usize, usize, usize), (f64, f64, Edge)>, // key -> (d_a, d_b, orig_edge)
+ ) -> Result<(Shape, FilletHistory)> {
+     // Check if it's a single variable-radius fillet? Handled before calling this.
+     // Validate radii/distances against box dimensions (allow exact face-consuming limits for fillets,
+@@ -3480,7 +3480,7 @@ pub fn build_fillet(input: &Shape, specs: &[FilletEdgeSpec]) -> Result<(Shape, F
+             return build_box_var_rad_1edge(input, &bx, &specs[0]);
+         }
+         if specs.iter().all(|s| !s.variable) {
+-            let mut selected = HashMap::new();
++            let mut selected = BTreeMap::new();
+             for sp in specs {
+                 if let Some(key) = match_box_edge(&bx, &sp.edge) {
+                     selected.insert(key, (sp.r1, sp.r1, sp.edge.clone()));
+@@ -3596,7 +3596,7 @@ pub fn build_chamfer(input: &Shape, specs: &[ChamferEdgeSpec]) -> Result<(Shape,
+ 
+     // 1. Axis-aligned box path (for non-face-consuming chamfers).
+     if let Some(bx) = detect_axis_aligned_box(input) {
+-        let mut selected = HashMap::new();
++        let mut selected = BTreeMap::new();
+         for sp in specs {
+             if let Some((axis, sa, sb)) = match_box_edge(&bx, &sp.edge) {
+                 let (da, db) = resolve_chamf_dists(sp, &bx, axis, sa, sb);
+diff --git a/crates/occt-fillet/tests/occt_regressions.rs b/crates/occt-fillet/tests/occt_regressions.rs
+index 6a379a1..405f923 100644
+--- a/crates/occt-fillet/tests/occt_regressions.rs
++++ b/crates/occt-fillet/tests/occt_regressions.rs
+@@ -495,3 +495,35 @@ fn occt_issue_1854_located_box_normal_and_face_consuming_chamfer() {
+         assert_vol(&format!("1854_{label}_twodist_fc"), ch_2d.shape().unwrap(), 800.0, 1e-4);
+     }
+ }
++
++/// Every std HashMap has its own seed, so a loop over one shows up as a different file within one process.
++#[test]
++fn rounding_and_chamfering_a_box_writes_the_same_file_every_time() {
++    let bx = MakeBox::new(10.0, 20.0, 30.0)
++        .solid()
++        .unwrap()
++        .as_shape()
++        .clone();
++    let edges = all_edges(&bx);
++    let rounded = || {
++        let mut mk = MakeFillet::new(bx.clone());
++        for e in &edges {
++            mk.add_radius(2.0, e);
++        }
++        mk.build();
++        occt_shapediff::brep_write::write(mk.shape().expect("fillet"))
++    };
++    let chamfered = || {
++        let mut mk = MakeChamfer::new(bx.clone());
++        for e in &edges {
++            mk.add_sym(2.0, e);
++        }
++        mk.build();
++        occt_shapediff::brep_write::write(mk.shape().expect("chamfer"))
++    };
++    let (fillet, chamfer) = (rounded(), chamfered());
++    for i in 1..8 {
++        assert!(rounded() == fillet, "fillet run {i} wrote a different file");
++        assert!(chamfered() == chamfer, "chamfer run {i} wrote a different file");
++    }
++}
+diff --git a/crates/occt-offset/src/shell_builders.rs b/crates/occt-offset/src/shell_builders.rs
+index cc70670..f42aa65 100644
+--- a/crates/occt-offset/src/shell_builders.rs
++++ b/crates/occt-offset/src/shell_builders.rs
+@@ -8,7 +8,7 @@
+ //! 4. General mixed analytic solids via offset-surface enlargement +
+ //!    `occt-bop` general fuse & `BuilderSolid` cell extraction.
+ 
+-use std::collections::{HashMap, HashSet};
++use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::f64::consts::{FRAC_PI_2, PI, TAU};
+ use std::sync::Arc;
+ 
+@@ -2693,7 +2693,7 @@ pub(crate) fn offset_convex_polyhedron_arc(
+     }
+ 
+     // Build canonical shared straight edges E_line(vi, vj, fi): V(vi, fi) -> V(vj, fi).
+-    let mut edge_to_face: HashMap<(usize, usize), usize> = HashMap::new();
++    let mut edge_to_face: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+     let mut line_edges: HashMap<(usize, usize, usize), Edge> = HashMap::new();
+     for (fi, ids) in face_vids.iter().enumerate() {
+         let m = ids.len();
+diff --git a/crates/occt-offset/tests/brep_bench_offset_shell.rs b/crates/occt-offset/tests/brep_bench_offset_shell.rs
+index b465670..293ba89 100644
+--- a/crates/occt-offset/tests/brep_bench_offset_shell.rs
++++ b/crates/occt-offset/tests/brep_bench_offset_shell.rs
+@@ -284,10 +284,8 @@ fn test_drilled_plate_and_orthogonal_arc_offsets() {
+     let _ = chk.is_valid_shape();
+ }
+ 
+-#[test]
+-fn test_tetrahedron_and_countersunk_and_tray() {
+-    // 1. Regular tetrahedron of side 10? Let's use the exact brep-bench vertices:
+-    // (0,0,0), (10,0,0), (5, 5*sqrt(3), 0), (5, 5/sqrt(3), 10*sqrt(2/3)) — or (0,0,0), (10,0,0), (0,10,0), (0,0,10)
++/// The tetrahedron (0,0,0), (10,0,0), (0,10,0), (0,0,10).
++fn corner_tetrahedron() -> Shape {
+     let p0 = Pnt::new(0.0, 0.0, 0.0);
+     let p1 = Pnt::new(10.0, 0.0, 0.0);
+     let p2 = Pnt::new(0.0, 10.0, 0.0);
+@@ -314,9 +312,31 @@ fn test_tetrahedron_and_countersunk_and_tray() {
+     let sh = Explorer::find(sw.sewed_shape(), ShapeEnum::Shell).current().clone();
+     let tet = bb.make_solid();
+     bb.add(tet.as_shape(), &sh).unwrap();
++    tet.as_shape().clone()
++}
++
++/// Every std HashMap has its own seed, so a loop over one shows up as a different file within one process.
++#[test]
++fn growing_a_polyhedron_writes_the_same_file_every_time() {
++    let tet = corner_tetrahedron();
++    let grown = || {
++        let mut mo = MakeOffsetShape::new();
++        mo.perform_by_join(&tet, 1.0, 1e-7, OffsetMode::Skin, true, false, JoinType::Arc, false);
++        assert!(mo.is_done());
++        occt_shapediff::brep_write::write(mo.shape())
++    };
++    let first = grown();
++    for i in 1..8 {
++        assert!(grown() == first, "run {i} wrote a different file");
++    }
++}
++
++#[test]
++fn test_tetrahedron_and_countersunk_and_tray() {
++    let tet = corner_tetrahedron();
+ 
+     let mut mo = MakeOffsetShape::new();
+-    mo.perform_by_join(tet.as_shape(), 1.0, 1e-7, OffsetMode::Skin, true, false, JoinType::Arc, false);
++    mo.perform_by_join(&tet, 1.0, 1e-7, OffsetMode::Skin, true, false, JoinType::Arc, false);
+     println!("tet grown is_done={}", mo.is_done());
+     if mo.is_done() {
+         let (v, a) = vol_area(mo.shape());
+-- 
+2.53.0
+

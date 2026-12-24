@@ -1,0 +1,5 @@
+b=box(72,22,40)
+b.fillet(5,Z)
+b.hole(15,at=grid(4,1,17,0),depth=36)
+b.hole(6,at=grid(4,1,17,0))
+b.chamfer(1,top,outer)

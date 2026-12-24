@@ -1,0 +1,149 @@
+From 79cb4bd538bc017ac334dc80038faec8cdc3acc1 Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 08:34:43 +0530
+Subject: [PATCH 16/17] Read a face back whose seam runs along the middle of
+ its surface
+
+A bend whose inner side holds the seam came back from its own STEP file as an
+open wire: both passes along the seam are equally far from either side of the
+surface, and the reader guessed. The direction in which the wire goes round the
+surface between the two passes now decides. 30 of the 288 bends in the new test
+were invalid before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/occt-io/src/step_read.rs               | 28 ++++++-
+ .../tests/bend_with_its_seam_anywhere.rs      | 82 +++++++++++++++++++
+ 2 files changed, 109 insertions(+), 1 deletion(-)
+ create mode 100644 crates/occt-io/tests/bend_with_its_seam_anywhere.rs
+
+diff --git a/crates/occt-io/src/step_read.rs b/crates/occt-io/src/step_read.rs
+index df8dfe5..9f40346 100644
+--- a/crates/occt-io/src/step_read.rs
++++ b/crates/occt-io/src/step_read.rs
+@@ -2765,7 +2765,33 @@ fn build_wire_and_pcurves(face_fwd: &Face, surf: &HSurface, raw_edges: &[Edge])
+                 }
+                 if matched { Some(err) } else { None }
+             };
+-            if let (Some(e_keep), Some(e_swap)) =
++            // Between the two passes along the seam the wire goes once around the surface, and the
++            // direction of that way tells which pass lies on the high side. The distance to the
++            // neighbors does not: their pcurves may still lie a whole period away, as on a torus
++            // whose seam is at half the period (the inner side of a bent tube).
++            let twin = (1..n_edges).find(|d| edges[(idx + d) % n_edges].tshape_addr() == addr);
++            let way = twin.and_then(|d| {
++                (1..d).try_fold(0.0, |sum, k| {
++                    let x = &edges[(idx + k) % n_edges];
++                    if counts.get(&x.tshape_addr()).copied().unwrap_or(0) >= 2 {
++                        return None;
++                    }
++                    let (s, t) = oriented_edge_uv_endpoints(x, face_fwd)?;
++                    Some(sum + if shift_in_u { t.x() - s.x() } else { t.y() - s.y() })
++                })
++            });
++            let span = if shift_in_u { u_span } else { v_span };
++            if let Some(way) = way.filter(|w| span > 0.0 && (w.abs() - span).abs() < 0.25 * span) {
++                let side = |c: &HCurve2d| c.d0(first).map_or(0.0, |p| if shift_in_u { p.x() } else { p.y() });
++                let (this, other) = if e.orientation() == Orientation::Reversed {
++                    (&pc2, &pc1)
++                } else {
++                    (&pc1, &pc2)
++                };
++                if (side(other) - side(this)) * way < 0.0 {
++                    std::mem::swap(&mut pc1, &mut pc2);
++                }
++            } else if let (Some(e_keep), Some(e_swap)) =
+                 (desired_match_error(&pc1, &pc2), desired_match_error(&pc2, &pc1))
+             {
+                 if e_swap + 1e-6 < e_keep {
+diff --git a/crates/occt-io/tests/bend_with_its_seam_anywhere.rs b/crates/occt-io/tests/bend_with_its_seam_anywhere.rs
+new file mode 100644
+index 0000000..e8a95a5
+--- /dev/null
++++ b/crates/occt-io/tests/bend_with_its_seam_anywhere.rs
+@@ -0,0 +1,82 @@
++// Copyright (c) 1999-2026 Open CASCADE SAS
++//
++// This file is part of occt-rs, a port of Open CASCADE Technology (OCCT) 8.0.2.
++//
++// SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
++
++//! A bent bar or tube comes back whole from STEP, wherever on the circle its seam lies, whichever
++//! way the circle runs and however far it is bent.
++
++use std::f64::consts::{PI, TAU};
++use std::sync::Arc;
++
++use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
++use occt_check::Analyzer;
++use occt_geom::{Circle, Curve, Plane, Surface};
++use occt_gp::{Ax1, Ax2, Ax3, Dir, Pnt};
++use occt_gprop::volume_properties;
++use occt_io::{read_step, write_step};
++use occt_prim::MakeRevol;
++use occt_topo::{Explorer, Shape, ShapeEnum, Wire};
++
++const RING: f64 = 25.0;
++const OUTSIDE: f64 = 8.0;
++const INSIDE: f64 = 6.0;
++
++/// A circle about z = 0, x = `RING`, which starts at `start` from the outermost point.
++fn bend(start: f64, flip: bool, hollow: bool, angle: f64) -> Shape {
++    let normal = Dir::new(0.0, if flip { 1.0 } else { -1.0 }, 0.0).unwrap();
++    let ax = Ax2::new(Pnt::new(RING, 0.0, 0.0), normal, Dir::new(start.cos(), 0.0, start.sin()).unwrap()).unwrap();
++    let circle = |r: f64| -> Wire {
++        let e = MakeEdge::curve(&Arc::new(Curve::Circle(Circle::new(ax, r).unwrap()))).unwrap().edge().unwrap().clone();
++        MakeWire::from_edges(&[e]).unwrap().wire().unwrap().clone()
++    };
++    let mut f = MakeFace::surface_wire(&Arc::new(Surface::Plane(Plane::new(Ax3::from_ax2(&ax)))), &circle(OUTSIDE), true).unwrap();
++    if hollow {
++        let mut hole = circle(INSIDE);
++        hole.reverse();
++        f.add(&hole).unwrap();
++    }
++    let axis = Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::new(0.0, 0.0, 1.0).unwrap());
++    MakeRevol::new(f.face_result().unwrap().as_shape(), &axis, angle, false).unwrap().shape().clone()
++}
++
++fn faces(s: &Shape) -> usize {
++    let (mut n, mut ex) = (0, Explorer::find(s, ShapeEnum::Face));
++    while ex.more() {
++        n += 1;
++        ex.next();
++    }
++    n
++}
++
++fn sound(s: &Shape) -> bool {
++    Analyzer::new(s, true).unwrap().is_valid_shape().unwrap()
++}
++
++#[test]
++fn every_bend_comes_back() {
++    let mut wrong = vec![];
++    let mut n = 0;
++    for start in [0.0, 0.1, 0.25, 1.0 / 3.0, 0.5, 0.6, 0.75, 0.9].map(|x| x * TAU) {
++        for flip in [false, true] {
++            for hollow in [false, true] {
++                for angle in [0.3, PI / 2.0, 2.0, 3.0, PI, 4.0, 5.5, -PI / 2.0, -4.0] {
++                    n += 1;
++                    let name = format!("start {start:.3}, flip {flip}, hollow {hollow}, angle {angle:.3}");
++                    let s = bend(start, flip, hollow, angle);
++                    let area = PI * (OUTSIDE * OUTSIDE - if hollow { INSIDE * INSIDE } else { 0.0 });
++                    let volume = area * RING * angle.abs();
++                    let made = volume_properties(&s, false, false).unwrap().mass();
++                    assert!(sound(&s) && (made.abs() - volume).abs() < 1e-9 * volume, "{name}: built wrong, {made} instead of {volume}");
++                    let r = read_step(write_step(&s, "bend").unwrap().as_bytes()).unwrap();
++                    let read = volume_properties(&r.shape, false, false).unwrap().mass();
++                    if !sound(&r.shape) || (read.abs() - volume).abs() > 1e-9 * volume || faces(&r.shape) != faces(&s) {
++                        wrong.push(format!("{name}: valid {}, volume {read} instead of {volume}, {} faces", sound(&r.shape), faces(&r.shape)));
++                    }
++                }
++            }
++        }
++    }
++    assert!(wrong.is_empty(), "{} of {n} wrong:\n{}", wrong.len(), wrong.join("\n"));
++}
+-- 
+2.53.0
+

@@ -1,0 +1,5 @@
+b=cylinder(30,8)+cylinder(18,30)
+b.hole(16)
+b.hole(6.6,at=ring(4,24))
+b.chamfer(2,z=30,outer)
+b-=cylinder(2.5,20,axis=X).at(5,0,20)

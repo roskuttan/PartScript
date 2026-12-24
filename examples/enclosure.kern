@@ -1,0 +1,34 @@
+# A case for a circuit board with a lid that is screwed on (four M3x10), to print without support
+board=[70,50]    # size of the board
+high=22          # room above the floor
+wall=2
+gap=0.3          # around the lip of the lid
+w=board[0]+16
+d=board[1]+16
+
+case=box(w,d,high+wall)
+case.fillet(5,Z)
+case.chamfer(1,bottom,outer)
+case.shell(wall,top)
+posts=grid(2,2,w-10,d-10)
+post=cylinder(4,high).at(posts,z=wall)
+case+=post
+case.hole(2.6,at=posts,depth=12,on=top)
+
+# Opening for a USB-C plug
+case-=slot(10,4.5).on(case,right).extrude(-wall-1).at(z=-4)
+
+lid=box(w,d,wall)
+lid.fillet(5,Z)
+lip=rect(w-2*wall-2*gap,d-2*wall-2*gap,r=3)
+lip=(lip-lip.offset(-1.6)).extrude(3)-cylinder(4.6,3).at(posts)
+lid+=lip.at(z=wall)
+lid.hole(3.4,at=posts,csink=[6.4,90],on=bottom)
+
+placed=lid.rotate(X,180).at(z=high+2*wall)
+print("case",case.size,case.solids,"lid",lid.size,lid.solids)
+print("they touch:",dist(case,placed),"overlap:",overlap(case,placed))
+export(case,"case.stl")
+export(lid,"lid.stl")
+export([case,placed.at(z=25)],"enclosure.png")
+export([case,placed],"enclosure.step")

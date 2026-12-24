@@ -1,0 +1,25 @@
+From 1f073b8e23a30c1394b39ba3acf2624a55111ff6 Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:38:38 +0530
+Subject: [PATCH 08/17] occt-libm: state glibc's licence
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/occt-libm/Cargo.toml | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/crates/occt-libm/Cargo.toml b/crates/occt-libm/Cargo.toml
+index b50dfbb..c6d9aaa 100644
+--- a/crates/occt-libm/Cargo.toml
++++ b/crates/occt-libm/Cargo.toml
+@@ -3,5 +3,6 @@ name = "occt-libm"
+ description = "sin, cos, sincos, sinh, cosh and tanh that give the same bits on every machine"
+ version.workspace = true
+ edition.workspace = true
+-license.workspace = true
++# A translation of glibc's code, so without the OCCT exception.
++license = "LGPL-2.1-or-later"
+ publish.workspace = true
+-- 
+2.53.0
+

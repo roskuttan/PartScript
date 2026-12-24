@@ -1,0 +1,11 @@
+# A mounting plate with a boss, four holes for sunk bolt heads and a bore
+b=box(80,60,10)
+b.fillet(5,Z)
+b.hole(6.6,at=grid(2,2,60,40),cbore=[11,6])
+boss=cylinder(12,20).at(z=10)
+b+=boss
+b.fillet(2,boss,concave)
+b.hole(14)
+b
+export(b,"plate.step")
+export(b,"plate.png")

@@ -1,0 +1,87 @@
+# washer
+A flat washer: outer diameter 24, hole 13, 2.5 thick.
+---
+v=pi/4*(24**2-13**2)*2.5
+s=[24,24,2.5]
+
+# standoff
+A hexagonal standoff, 8 across flats and 25 tall, with a 3.2 hole right through along its axis. Both ends of the hole are countersunk to 5 diameter at 90 degrees.
+---
+f=pi*0.9/3*(2.5**2+2.5*1.6+1.6**2)-pi*1.6**2*0.9
+v=sqrt(3)/2*8**2*25-pi*1.6**2*25-2*f
+s=[8,8/cos(30),25]
+
+# plate
+A mounting plate 120 x 80 x 8 with its corners rounded to radius 10. Four holes for M6 screws, 6.6 diameter, at 100 x 60 spacing, counterbored 11 diameter and 4 deep from the top. A 40 diameter hole through the middle. The outer top edge all around gets a 1 mm chamfer.
+---
+v=(120*80-(4-pi)*100)*8-4*(pi*3.3**2*8+pi*(5.5**2-3.3**2)*4)-pi*20**2*8-(320*0.5+2*pi*(10-1/3)*0.5)
+s=[120,80,8]
+
+# bracket
+An L bracket from 5 mm plate, 40 wide. The base is 60 long, and the upright stands at one end of the base and is 50 tall measured from the underside of the base. The inside corner has a radius of 6. Two 5.5 holes in the base, 25 and 45 from the outer face of the upright, and two 5.5 holes in the upright at heights 20 and 40 above the underside. All holes are on the centre line.
+---
+v=(60*5+45*5+36*(1-pi/4))*40-4*pi*2.75**2*5
+s=[60,40,50]
+
+# pulley
+A V-belt pulley: 60 outside diameter, 20 wide, bore 12. The V groove is centred on the width, 14 wide at the rim, 6 wide at its bottom and 10 deep. Both ends of the bore have a 1 mm chamfer.
+---
+v=pi*(30**2-6**2)*20-2*pi*(20+10/3*(6+2*14)/(6+14))*100-2*(2*pi*(6+1/3)*0.5)
+s=[60,60,20]
+
+# shaft
+A stepped shaft along z: first 20 diameter and 30 long, then 28 diameter and 40 long, then 20 diameter and 25 long. 1 mm chamfers at both ends of the shaft. The middle step has a keyway with round ends: 8 wide, 24 long overall, 4 deep, centred along the step.
+---
+m=1000
+t=[-90+(i+0.5)*180/m for i in range(m)]
+k=sum([(16+8*cos(a))*(sqrt(196-(4*sin(a))**2)-10)*4*cos(a) for a in t])*pi/m
+v=pi*100*55+pi*196*40-2*(2*pi*(10-1/3)*0.5)-k
+s=[28,28,95]
+
+# case
+A box for electronics, open on top: outside 90 x 60 x 35, walls and floor 2 thick. The vertical edges are rounded to 5 outside and 3 inside. Four screw posts stand on the floor, 7 diameter and 20 tall measured from the floor's upper side, at 72 x 42 spacing, each with a 2.8 hole 15 deep from its top. A 12 x 8 opening for a cable goes through the right wall: 12 wide, 8 high, centred on the wall, its middle 17 above the underside of the box.
+---
+v=(90*60-(4-pi)*25)*35-(86*56-(4-pi)*9)*33+4*(pi*3.5**2*20-pi*1.4**2*15)-12*8*2
+s=[90,60,35]
+
+# tube
+A bent tube, outside diameter 16 and inside diameter 12. Its centre line starts at the origin, goes straight up to where it would reach (0,0,80), then horizontally to (100,0,80); the corner is bent with a radius of 25.
+---
+v=pi*(8**2-6**2)*(80+100-50+25*pi/2)
+s=[108,16,88]
+
+# knob
+A round knob, 40 diameter and 15 tall, with 12 finger grooves around the rim. Each groove is cut by a cylinder of 6 diameter whose axis lies on the rim; the first one is on the x axis. From below, a hole 10 deep for a D-shaped shaft: 6 diameter with a flat 2 from its centre.
+---
+q=pi/180
+a=9*acos(9/120)*q+400*acos(791/800)*q-0.5*sqrt(3*3*37*43)
+d=9*pi-(9*acos(2/3)*q-2*sqrt(5))
+v=pi*400*15-12*a*15-d*10
+s=[39.55,39.55,15]
+
+# heatsink
+A heat sink: a base 60 x 40 x 4, and on top of it 9 fins, each 2 thick, 40 long and 20 tall, spread evenly over the 60 mm so that the outer fins are flush with the ends of the base.
+---
+v=60*40*4+9*2*40*20
+s=[60,40,24]
+
+# funnel
+A funnel around z, hollow and open at both ends. At the bottom a spout of 12 outside diameter, 25 long. From there it opens in a straight cone to 80 outside diameter at a height of 60. The inside radius is everywhere 1.5 less than the outside radius.
+---
+v=pi*(6**2-4.5**2)*25+pi*35/3*((6**2+6*40+40**2)-(4.5**2+4.5*38.5+38.5**2))
+s=[80,80,60]
+
+# flange
+A pipe flange: a disc of 120 diameter and 12 thick, on top of it a hub of 60 diameter up to a total height of 40, and a 40 bore right through. Eight 9 mm holes on a 95 bolt circle. A radius of 4 where the hub meets the disc, and a 1 mm chamfer on the outer edge of the hub's top.
+---
+c=(10-3*pi)/(12-3*pi)
+v=pi*60**2*12+pi*30**2*28-pi*20**2*40-8*pi*4.5**2*12+2*pi*(30+4*c)*16*(1-pi/4)-2*pi*(30-1/3)*0.5
+s=[120,120,40]
+
+# pocket
+A plate 100 x 60 x 15 with a rectangular pocket in the middle of the top, 70 x 35 and 10 deep. The pocket's vertical edges are rounded to 6, and the edge where its walls meet its floor to 2.
+---
+c=(10-3*pi)/(12-3*pi)
+a=70*35-(4-pi)*36
+v=100*60*15-a*10+(162+2*pi*(6-2*c))*4*(1-pi/4)
+s=[100,60,15]

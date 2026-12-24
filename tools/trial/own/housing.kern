@@ -1,0 +1,6 @@
+b=box(90,60,25)
+b.fillet(8,Z)
+b.shell(2.5,top)
+p=cylinder(4,17.5)
+p.hole(3,depth=12)
+b+=p.at(grid(2,2,66,36),z=2.5)

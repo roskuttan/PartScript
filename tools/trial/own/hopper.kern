@@ -1,0 +1,1 @@
+b=loft(rect(20,20),rect(60,60).at(z=50),ruled=True)-loft(rect(14,14),rect(54,54).at(z=50),ruled=True)

@@ -1,0 +1,4 @@
+b=rect(100,70,r=10).extrude(40)-rect(94,64,r=7).extrude(36).at(z=4)
+b+=cylinder(5,32).at(grid(2,2,80,50),z=4)
+b.hole(3.2,at=grid(2,2,80,50),depth=12)
+b-=slot(20,3).rotate(Z,90).on(XZ).extrude(6).at([[x,-30,22] for x in [-20,-12,-4,4,12,20]])

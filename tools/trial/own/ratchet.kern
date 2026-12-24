@@ -1,0 +1,5 @@
+p=[]
+for i in range(12):
+ p.append([25*cos(30*i),25*sin(30*i)])
+ p.append([20*cos(30*i+30),20*sin(30*i+30)])
+b=(poly(p)-circle(5)).extrude(6)

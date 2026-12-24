@@ -1,0 +1,5 @@
+b=cylinder(10,30)+cylinder(15,50).at(z=30)+cylinder(10,20).at(z=80)
+b.chamfer(1,top,bottom)
+b.fillet(1,concave)
+b-=slot(30,6).rotate(Z,90).on(YZ).extrude(5).at(12,0,55)
+export(b,"shaft.step")

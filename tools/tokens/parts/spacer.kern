@@ -1,0 +1,4 @@
+b=cylinder(8,20)
+b.hole(6.5)
+b.chamfer(0.5,top,bottom)
+export(b,"spacer.step")

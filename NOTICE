@@ -1,0 +1,11 @@
+PartScript
+Copyright 2026 Roskuttan and the PartScript contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE), except for the patches in
+kernel/patches, which change OCCT-Rust and have its licence. Both texts are in kernel/.
+
+The program `kern` contains OCCT-Rust, a port of Open CASCADE Technology to Rust, licensed under the
+GNU Lesser General Public License 2.1 with the Open CASCADE exception 1.0
+(https://github.com/Thrivima-Labs/OCCT-Rust). Whoever passes on a built `kern` has to give the
+source of the kernel, with the changes in kernel/patches, along with it or offer it from the same
+place, together with the text of that licence. This repository holds everything that is needed for it.

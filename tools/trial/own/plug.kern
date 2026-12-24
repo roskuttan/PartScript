@@ -1,0 +1,1 @@
+b=cylinder(15,25)-torus(15,2).at(z=17)

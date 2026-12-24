@@ -1,0 +1,1 @@
+b=(circle(20)+rect(25,5).at(12.5).around(12)-circle(5)).extrude(8)

@@ -1,0 +1,3 @@
+b=cylinder(12,80,center=True,axis=X)+cylinder(12,80,center=True,axis=Y)
+b+=cylinder(20,5).rotate(Y,90).at(35).around(4)
+b-=[cylinder(9,80,center=True,axis=X),cylinder(9,80,center=True,axis=Y)]

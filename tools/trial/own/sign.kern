@@ -1,0 +1,2 @@
+o=rect(100,40,r=6)
+b=o.extrude(4.5)-o.offset(-2).extrude(9).at(z=3)

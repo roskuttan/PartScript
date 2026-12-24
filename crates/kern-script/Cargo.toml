@@ -1,0 +1,16 @@
+[package]
+name = "kern-script"
+description = "Scripting language for LLMs and its incremental runner."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+# The modelling crates are reached only through the `Kernel` trait. Whoever writes the
+# adapter adds them here.
+[dependencies]
+kern-math = { path = "../kern-math" }
+rayon = "1"
+
+[lints]
+workspace = true

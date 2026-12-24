@@ -1,0 +1,3 @@
+k=cylinder(5,20,axis=Y).at(z=5)
+b=box([0,0,0],[30,60,4])+k+k.at(0,40)
+b-=cylinder(2.5,60,axis=Y).at(z=5)

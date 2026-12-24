@@ -1,0 +1,95 @@
+# Planetary gearbox, 10 turns in = 3 turns out. Sun 18, five planets 12, ring 42 teeth.
+# The gears print in one piece of work, already assembled. Sizes in mm.
+m=1.5
+pa=25
+H=16
+gap=0.13
+def inv(a):
+ return tan(a)*180/pi-a
+
+def at(r,a):
+ return [r*cos(a),r*sin(a)]
+
+# Half the angle of a tooth at radius r. The gap turns its sides, which moves an involute evenly
+def half(z,r):
+ rb=m*z/2*cos(pa)
+ return 90/z+inv(pa)-inv(acos(min(1,rb/r)))
+
+def gear(z,add,ded,grow):
+ rb=m*z/2*cos(pa)
+ ra=m*z/2+add*m+grow
+ rf=m*z/2-ded*m+grow
+ r0=max(rf,rb)
+ rs=[r0+(ra-r0)*(i/5)**1.5 for i in range(6)]
+ hs=[half(z,r)+grow/rb*180/pi for r in rs]
+ pts=[]
+ for t in range(z):
+  a=360*t/z
+  if rf<rb:
+   pts+=[at(rf,a-hs[0])]
+  pts+=[at(r0,a-hs[0]),spline([at(rs[i],a-hs[i]) for i in range(1,6)])]
+  pts+=[arc(at(ra,a),at(ra,a+hs[5]))]
+  pts+=[spline([at(rs[i],a+hs[i]) for i in [4,3,2,1,0]])]
+  if rf<rb:
+   pts+=[at(rf,a+hs[0])]
+ return poly(pts)
+
+# V-shaped teeth: turned step by step up to the middle and back, first and last layers a little smaller
+def solid(z,add,ded,way,turn):
+ parts=[]
+ for h in [0,0.5,3,5.5,8,10.5,13,15.5,16]:
+  g=way*(gap+(0.3 if h in [0,16] else 0))
+  parts+=[gear(z,add,ded,g).rotate(Z,turn*(8-abs(h-8))/8).at(z=h)]
+ return loft(parts,ruled=True)
+
+sun=solid(18,0.9,1.25,-1,15.8)
+sun-=ngon(6,across=10.4).extrude(H)
+sun-=cone(8.5,4.5,4)
+planet=solid(12,0.9,1.25,-1,-15.8*18/12)
+planet.hole(8,csink=[9.2,90])
+planet.hole(8,on=bottom,csink=[9.2,90])
+planets=[planet.rotate(Z,2.5*72*k+165).at(at(22.5,72*k)) for k in range(5)]
+corners=[at(44,a) for a in [45,135,225,315]]
+frame=cylinder(38,H)+[box(88,14,5).rotate(Z,a) for a in [45,135]]
+frame+=[cylinder(7,5).at(p) for p in corners]
+frame.hole(4.5,at=corners,on=bottom)
+frame-=solid(42,1.25,0.9,1,-15.8*18/42).rotate(Z,180/42)
+
+# Output plate: five pins reach into the planets, a thin rim glides on the frame
+plate=cylinder(36,5)
+plate.chamfer(0.8,top)
+plate+=poly([30,9],[46,0],[30,-9]).extrude(5)
+plate=plate.at(z=H+0.4)
+plate+=(cylinder(36,0.4)-cylinder(34,0.4)).at(z=H)
+plate+=[cylinder(3.75,14.4).at(at(22.5,72*k)).at(z=2) for k in range(5)]
+plate.hole(14,at=[0,0])
+plate.hole(12,at=[at(24,72*k+36) for k in range(5)])
+
+# Hand wheel: its six-sided shaft drives the sun
+top_z=H+5.8
+wheel=cylinder(31,8)-[cylinder(6,8).at(at(34.5,36*k)) for k in range(10)]
+wheel=wheel.at(z=top_z)
+wheel.chamfer(1,top,outer)
+wheel.hole(15,at=[at(19,72*k) for k in range(5)])
+wheel+=cylinder(6.8,5.8).at(z=H)+ngon(6,across=10).extrude(H-3.8).at(z=3.8)
+wheel.hole(2.6,on=bottom,depth=14)
+
+# Cone under the sun, held by one M3x16 countersunk screw
+cap=cone(7.9,5.1,2.8).at(z=0.6)
+cap.hole(3.4,on=bottom,csink=[6.4,90])
+
+gears=[frame,sun]+planets
+print(frame)
+print(sun)
+print(planet)
+print(plate)
+print(wheel)
+print(cap)
+print("plate-wheel",overlap(plate,wheel),dist(plate,wheel),"plate-frame",overlap(plate,frame),"plate-sun",overlap(plate,sun))
+print("plate-planet",max([overlap(plate,p) for p in planets]),dist(plate,planets[0]),"wheel-sun",overlap(wheel,sun),"cap-sun",overlap(cap,sun),"cap-wheel",overlap(cap,wheel),dist(cap,wheel))
+export(gears,"1-gears.stl")
+export(plate.rotate(X,180).at(z=H+5.4),"2-output-plate.stl")
+export(wheel.rotate(X,180).at(z=top_z+8),"3-hand-wheel.stl")
+export(cap.at(z=-0.6),"4-cap.stl")
+export(gears+[plate,wheel,cap],"gearbox-assembled.step")
+export(gears+[plate.at(z=30),wheel.at(z=60),cap.at(z=-20)],"gearbox.png")

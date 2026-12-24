@@ -1,0 +1,4 @@
+# The same line ends everywhere: bash cannot run a script with those of Windows.
+* text=auto eol=lf
+# Applied byte for byte to the kernel.
+*.patch -text

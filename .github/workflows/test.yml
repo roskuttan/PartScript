@@ -1,0 +1,57 @@
+# Builds and tests everything on Windows and Linux, only when something changed that it reads.
+name: test
+
+on:
+  push:
+    branches: [main]
+    paths: [crates/**, kernel/**, examples/**, skill/**, Cargo.toml, Cargo.lock, docs/LANGUAGE*.md, README.md, .gitattributes, .github/workflows/test.yml]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST: 1.100.1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # Fixed commits, so that nobody can change under us what runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $RUST --profile minimal --no-self-update && rustup default $RUST
+      # With .kernel: cargo builds a file again when its date is newer than the last build.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .kernel
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: ${{ matrix.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'kernel/**', '.github/workflows/test.yml') }}
+      - name: Get the kernel
+        run: ./kernel/setup.sh
+      - name: Build
+        run: cargo test --workspace --locked --no-run
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast

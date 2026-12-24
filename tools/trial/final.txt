@@ -1,0 +1,83 @@
+# fork
+A fork head: a block 40 wide in x, 30 deep in y and 50 tall, with a slot 16 wide in the middle of its width, 30 deep from the top and open to front and back, which leaves two ears. The tops of the ears are fully rounded, radius 15, about a 10 mm pin hole that goes through both ears along x at a height of 35.
+---
+v=(30*35+pi*15**2/2)*40-(30*15+pi*15**2/2)*16-pi*25*24
+s=[40,30,50]
+
+# spring
+A coil spring with plain ends: wire diameter 2, mean coil diameter 20, pitch 4, 5 turns.
+---
+v=pi*5*sqrt((20*pi)**2+16)
+s=[22,22,20+2*cos(atan(4/(20*pi)))]
+
+# box-lid
+A box 80 x 50 x 30 with walls and floor 2 thick, open on top, and a separate lid for it: a plate 80 x 50 x 2 with a rim on its underside that fits into the box with a gap of 0.2 on every side; the rim is 3 high and 1.5 thick. Show the lid above the box, the underside of its plate at a height of 40. Both go into one file as two bodies.
+---
+v=80*50*30-76*46*28+80*50*2+(75.6*45.6-72.6*42.6)*3
+s=[80,50,42]
+n=2
+
+# profile
+An aluminium profile, 20 x 20 and 100 long, with a T-slot along each of its four sides. Each slot has an opening 6 wide and 1.5 deep, and behind it a wider part, 8 wide and 3.5 deep. A 5 mm hole runs along the middle.
+---
+v=(400-4*(6*1.5+8*3.5)-pi*2.5**2)*100
+s=[20,20,100]
+
+# barb
+A hose fitting around z, 40 tall in all: at the bottom a hexagon 14 across flats and 8 high, then a stem of 8 diameter. The upper end of the stem carries three barbs one directly after the other, each a cone 6 high that is 10 in diameter at its lower end and 8 at its upper end; the last one ends at the top. A 5 mm hole goes right through.
+---
+v=sqrt(3)/2*14**2*8+pi*16*14+3*pi*6/3*(25+20+16)-pi*2.5**2*40
+s=[14,14/cos(30),40]
+
+# rib
+A wall bracket: a back plate 80 wide, 60 tall and 6 thick; a shelf 80 wide and 6 thick at the bottom of the back plate, reaching to 50 in front of the wall (that includes the thickness of the back plate). Two triangular ribs, 5 thick, stand in the inner corner; each has two legs of 30 along the shelf and the back plate, and their outer faces are 10 in from the sides of the bracket.
+---
+v=80*60*6+80*44*6+2*5*30*30/2
+s=[80,50,60]
+
+# wheel
+A wheel of 100 diameter and 16 thick. Both faces are recessed by 5 in the ring between 40 and 84 diameter. Six 16 mm holes go through this thinner part on a circle of 62 diameter. The bore is 15 with a keyway 5 wide, whose top is 9.8 from the centre.
+---
+k=5*9.8-(2.5*sqrt(7.5**2-2.5**2)+7.5**2*asin(2.5/7.5)*pi/180)
+v=pi*50**2*16-2*pi*(42**2-20**2)*5-6*pi*8**2*6-pi*7.5**2*16-k*16
+s=[100,100,16]
+
+# manifold
+A manifold block, 60 x 40 x 30. A 10 mm bore goes along x right through the middle of the block. Three 8 mm holes go from the top down to the axis of that bore, at x = -20, 0 and 20, in the middle of the width.
+---
+m=1000
+t=[-90+(i+0.5)*180/m for i in range(m)]
+k=sum([32*cos(a)**2*sqrt(25-16*sin(a)**2) for a in t])*pi/m
+v=60*40*30-pi*25*60-3*(15*pi*16-k)
+s=[60,40,30]
+
+# duct
+A transition duct, open at both ends, 50 tall: outside a 60 x 40 rectangle at the bottom that changes straight into a 40 x 40 square at the top. The opening inside changes in the same way from 56 x 36 at the bottom to 36 x 36 at the top. Everything is centred.
+---
+v=50/6*(60*40+4*50*40+40*40)-50/6*(56*36+4*46*36+36*36)
+s=[60,40,50]
+
+# clip
+A C-shaped clip: a ring of 20 outside and 14 inside diameter, 10 tall, with an opening of 90 degrees centred on the +x side, its ends cut radially.
+---
+v=0.75*pi*(100-49)*10
+s=[10+10*cos(45),20,10]
+
+# core
+A mould core: 100 x 60 at the bottom and 20 tall, all four sides drafted by 5 degrees so that it gets narrower towards the top.
+---
+t=20*tan(5)
+v=20/6*(100*60+4*(100-t)*(60-t)+(100-2*t)*(60-2*t))
+s=[100,60,20]
+
+# soap
+A block 50 x 40 x 20 with all twelve edges rounded to 3.
+---
+v=44*34*14+6*(44*34+44*14+34*14)+9*pi*(44+34+14)+36*pi
+s=[50,40,20]
+
+# bearing
+A bearing block: a base 80 x 30 x 10, and in the middle of it a body 40 wide and as deep as the base, whose top is a full round of radius 20 about a point 35 above the underside. A 20 mm bore goes through the body at that point, front to back. The base has two slots for screws, 9 wide and 14 long overall with round ends, the long side in x, centred at x = -30 and 30.
+---
+v=80*30*10+(40*25+pi*20**2/2)*30-pi*10**2*30-2*(5*9+pi*4.5**2)*10
+s=[80,30,55]

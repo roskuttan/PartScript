@@ -1,0 +1,19 @@
+# `kern`: runs, checks and formats scripts, and serves them to LLMs.
+[package]
+name = "kern-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "kern"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+kern-occt = { path = "../kern-occt" }
+kern-script = { path = "../kern-script" }
+rayon = "1"

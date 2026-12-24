@@ -1,0 +1,1 @@
+b=box(40,30,25)-cylinder(5,80,center=True,axis=[sin(20),0,-cos(20)]).at(z=25)

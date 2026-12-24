@@ -1,0 +1,1 @@
+b=(circle(10)+rect([0,-2],[13,2]).around(6)).extrude(60)

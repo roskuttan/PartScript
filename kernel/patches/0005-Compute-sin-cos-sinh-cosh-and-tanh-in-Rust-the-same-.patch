@@ -1,0 +1,3249 @@
+From 8134a53cf63f92155d6944f6009a2eda42daea8e Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 16:22:04 +0530
+Subject: [PATCH 05/17] Compute sin, cos, sinh, cosh and tanh in Rust, the same
+ on every machine
+
+glibc picks its code for these functions by processor and version, and the variants differ in the last bit. On a machine whose choice is not the one the reference values were made with, 98 tests failed. occt-libm follows glibc's algorithms with the rounding of the variants OCCT's values need: sin and cos fused, sincos and the hyperbolic functions not. It is as fast as glibc, and replaces the foreign call to sincos.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ Cargo.lock                                    |  27 ++
+ crates/occt-approx2/Cargo.toml                |   1 +
+ crates/occt-approx2/tests/adv_approx.rs       |   8 +-
+ crates/occt-blend/Cargo.toml                  |   1 +
+ .../src/blend_func/geom_fill_circle.rs        |  32 +-
+ .../src/chfikpart/ch_asym_pln_con.rs          |  13 +-
+ .../src/chfikpart/ch_asym_pln_cyl.rs          |   3 +-
+ crates/occt-blend/src/chfikpart/ch_pln_con.rs |  11 +-
+ crates/occt-blend/src/chfikpart/ch_pln_pln.rs |   5 +-
+ .../occt-blend/src/chfikpart/fil_pln_pln.rs   |   2 +-
+ crates/occt-bnd/Cargo.toml                    |   1 +
+ crates/occt-bnd/src/bndlib.rs                 |   2 +-
+ crates/occt-bop/Cargo.toml                    |   1 +
+ crates/occt-bop/src/bopalgo/wire_splitter.rs  |   3 +-
+ crates/occt-brepfill/Cargo.toml               |   1 +
+ crates/occt-brepfill/src/corner.rs            |  22 +-
+ crates/occt-brepfill/src/generator.rs         |   4 +-
+ crates/occt-convert/Cargo.toml                |   1 +
+ crates/occt-convert/src/conic.rs              |  12 +-
+ crates/occt-convert/src/trig.rs               |   4 +-
+ crates/occt-extrema/Cargo.toml                |   1 +
+ crates/occt-extrema/src/ext_pels.rs           |  10 +-
+ crates/occt-extrema/src/proj_lib/mod.rs       |   2 +-
+ crates/occt-extrema2/Cargo.toml               |   1 +
+ crates/occt-extrema2/src/grid_eval.rs         |   2 +-
+ crates/occt-extrema2/src/int_cs/quadric.rs    |   2 +-
+ crates/occt-fillet/Cargo.toml                 |   1 +
+ crates/occt-fillet/src/brep_blend/rst.rs      |   2 +-
+ .../occt-fillet/src/chfi3d/axisym_chamfer.rs  |  27 +-
+ .../occt-fillet/src/chfi3d/general_builder.rs |  41 ++-
+ crates/occt-fillet/src/chfi3d/rolling_ball.rs |  19 +-
+ .../occt-fillet/src/chfi3d/solid_builder.rs   |   6 +-
+ crates/occt-geomfill/Cargo.toml               |   1 +
+ crates/occt-geomfill/src/location/draft.rs    |  18 +-
+ crates/occt-geomfill/src/sweep.rs             |   4 +-
+ .../src/trihedron/corrected_frenet.rs         |  21 +-
+ crates/occt-geomfill/src/trihedron/frenet.rs  |   2 +-
+ crates/occt-geomfill/src/trihedron/simple.rs  |   2 +-
+ crates/occt-gp/Cargo.toml                     |   1 +
+ crates/occt-gp/src/elclib.rs                  |  59 +---
+ crates/occt-gp/src/quaternion.rs              |   4 +-
+ crates/occt-hlr/Cargo.toml                    |   1 +
+ crates/occt-hlr/src/contap/arc_function.rs    |   2 +-
+ crates/occt-hlr/src/contap/cont_ana.rs        |  12 +-
+ crates/occt-hlr/src/contap/contour.rs         |   2 +-
+ crates/occt-hlr/src/contap/surf_function.rs   |   2 +-
+ crates/occt-hlr/src/contap/surf_props.rs      |  41 +--
+ crates/occt-hlr/src/hlralgo/minmax.rs         |  21 +-
+ crates/occt-int2d/Cargo.toml                  |   1 +
+ crates/occt-int2d/src/conic_conic1.rs         |   2 +-
+ crates/occt-intana/Cargo.toml                 |   1 +
+ crates/occt-intana/src/util.rs                |   2 +-
+ crates/occt-intss/Cargo.toml                  |   1 +
+ crates/occt-intss/src/intpatch/impimp/cycy.rs |   8 +-
+ .../occt-intss/src/intpatch/special_points.rs |   4 +-
+ crates/occt-intss/src/intpolyh/grid_eval.rs   |   2 +-
+ crates/occt-intss/src/intsurf/quadric.rs      |   2 +-
+ crates/occt-intss/src/intwalk/pwalking.rs     |   2 +-
+ crates/occt-inttools/Cargo.toml               |   1 +
+ crates/occt-inttools/src/tools.rs             |   2 +-
+ crates/occt-libm/Cargo.toml                   |   7 +
+ crates/occt-libm/src/hyperbolic.rs            | 150 ++++++++++
+ crates/occt-libm/src/lib.rs                   |  13 +
+ crates/occt-libm/src/tables.rs                | 138 +++++++++
+ crates/occt-libm/src/trig.rs                  | 280 ++++++++++++++++++
+ crates/occt-libm/tests/bits.rs                |  56 ++++
+ crates/occt-math/Cargo.toml                   |   1 +
+ crates/occt-math/src/poly.rs                  |   4 +-
+ crates/occt-math/src/trig.rs                  |   6 +-
+ crates/occt-mesh/Cargo.toml                   |   1 +
+ crates/occt-mesh/src/range_splitter.rs        |   4 +-
+ crates/occt-offset/Cargo.toml                 |   1 +
+ crates/occt-offset/src/analyse.rs             |   4 +-
+ crates/occt-offset/src/api/make_offset.rs     |  16 +-
+ crates/occt-offset/src/brep_offset.rs         |   7 +-
+ crates/occt-offset/src/make_offset.rs         |  14 +-
+ crates/occt-offset/src/offset2d.rs            |  19 +-
+ crates/occt-offset/src/shell_builders.rs      |  18 +-
+ crates/occt-prim/Cargo.toml                   |   1 +
+ crates/occt-prim/src/one_axis.rs              |   2 +-
+ crates/occt-shadow/Cargo.toml                 |   1 +
+ crates/occt-shadow/src/eval.rs                |  13 +-
+ crates/occt-shadow/src/expr.rs                |   4 +-
+ crates/occt-shadow/src/sketch.rs              |   7 +-
+ crates/occt-shadow/src/suite.rs               |   8 +-
+ crates/occt-shapeanalysis/Cargo.toml          |   1 +
+ .../src/shape_analysis/surface.rs             |   2 +-
+ crates/occt-shapefix/Cargo.toml               |   1 +
+ crates/occt-shapefix/src/wire.rs              |   2 +-
+ 89 files changed, 988 insertions(+), 282 deletions(-)
+ create mode 100644 crates/occt-libm/Cargo.toml
+ create mode 100644 crates/occt-libm/src/hyperbolic.rs
+ create mode 100644 crates/occt-libm/src/lib.rs
+ create mode 100644 crates/occt-libm/src/tables.rs
+ create mode 100644 crates/occt-libm/src/trig.rs
+ create mode 100644 crates/occt-libm/tests/bits.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 9bcbbdf..51aff92 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -38,6 +38,7 @@ dependencies = [
+  "occt-extrema",
+  "occt-geom",
+  "occt-gp",
++ "occt-libm",
+  "occt-math",
+  "occt-shapediff",
+  "occt-testkit",
+@@ -59,6 +60,7 @@ dependencies = [
+  "occt-geomfill",
+  "occt-gp",
+  "occt-intana",
++ "occt-libm",
+  "occt-math",
+  "occt-testkit",
+  "occt-topo",
+@@ -72,6 +74,7 @@ dependencies = [
+  "occt-bspl",
+  "occt-geom",
+  "occt-gp",
++ "occt-libm",
+  "occt-math",
+  "occt-testkit",
+  "occt-topo",
+@@ -102,6 +105,7 @@ dependencies = [
+  "occt-intana",
+  "occt-intss",
+  "occt-inttools",
++ "occt-libm",
+  "occt-math",
+  "occt-parallel",
+  "occt-prim",
+@@ -217,6 +221,7 @@ dependencies = [
+  "occt-gprop",
+  "occt-int2d",
+  "occt-intana",
++ "occt-libm",
+  "occt-math",
+  "occt-projapprox",
+  "occt-sewing",
+@@ -278,6 +283,7 @@ dependencies = [
+  "occt-bspl",
+  "occt-geom",
+  "occt-gp",
++ "occt-libm",
+  "occt-testkit",
+  "serde_json",
+ ]
+@@ -289,6 +295,7 @@ dependencies = [
+  "occt-bspl",
+  "occt-geom",
+  "occt-gp",
++ "occt-libm",
+  "occt-math",
+  "occt-testkit",
+  "serde_json",
+@@ -307,6 +314,7 @@ dependencies = [
+  "occt-geom",
+  "occt-gp",
+  "occt-intana",
++ "occt-libm",
+  "occt-math",
+  "occt-testkit",
+  "occt-topo",
+@@ -341,6 +349,7 @@ dependencies = [
+  "occt-intana",
+  "occt-intss",
+  "occt-inttools",
++ "occt-libm",
+  "occt-math",
+  "occt-prim",
+  "occt-projapprox",
+@@ -379,6 +388,7 @@ dependencies = [
+  "occt-extrema2",
+  "occt-geom",
+  "occt-gp",
++ "occt-libm",
+  "occt-math",
+  "occt-projapprox",
+  "occt-testkit",
+@@ -411,6 +421,7 @@ dependencies = [
+ name = "occt-gp"
+ version = "0.1.0"
+ dependencies = [
++ "occt-libm",
+  "occt-testkit",
+  "serde_json",
+ ]
+@@ -445,6 +456,7 @@ dependencies = [
+  "occt-int2d",
+  "occt-intana",
+  "occt-intss",
++ "occt-libm",
+  "occt-math",
+  "occt-mesh",
+  "occt-prim",
+@@ -462,6 +474,7 @@ dependencies = [
+  "occt-geom",
+  "occt-gp",
+  "occt-intana",
++ "occt-libm",
+  "occt-math",
+  "occt-testkit",
+  "serde_json",
+@@ -472,6 +485,7 @@ name = "occt-intana"
+ version = "0.1.0"
+ dependencies = [
+  "occt-gp",
++ "occt-libm",
+  "occt-math",
+  "occt-testkit",
+  "serde_json",
+@@ -490,6 +504,7 @@ dependencies = [
+  "occt-gp",
+  "occt-int2d",
+  "occt-intana",
++ "occt-libm",
+  "occt-math",
+  "occt-testkit",
+  "occt-topo",
+@@ -517,6 +532,7 @@ dependencies = [
+  "occt-int2d",
+  "occt-intana",
+  "occt-intss",
++ "occt-libm",
+  "occt-math",
+  "occt-projapprox",
+  "occt-testkit",
+@@ -545,10 +561,15 @@ dependencies = [
+  "occt-topo",
+ ]
+ 
++[[package]]
++name = "occt-libm"
++version = "0.1.0"
++
+ [[package]]
+ name = "occt-math"
+ version = "0.1.0"
+ dependencies = [
++ "occt-libm",
+  "occt-testkit",
+  "serde_json",
+ ]
+@@ -567,6 +588,7 @@ dependencies = [
+  "occt-extrema2",
+  "occt-geom",
+  "occt-gp",
++ "occt-libm",
+  "occt-math",
+  "occt-parallel",
+  "occt-prim",
+@@ -605,6 +627,7 @@ dependencies = [
+  "occt-intana",
+  "occt-intss",
+  "occt-inttools",
++ "occt-libm",
+  "occt-math",
+  "occt-prim",
+  "occt-projapprox",
+@@ -630,6 +653,7 @@ dependencies = [
+  "occt-geom",
+  "occt-gp",
+  "occt-gprop",
++ "occt-libm",
+  "occt-testkit",
+  "occt-topo",
+  "serde_json",
+@@ -690,6 +714,7 @@ dependencies = [
+  "occt-gp",
+  "occt-gprop",
+  "occt-io",
++ "occt-libm",
+  "occt-mesh",
+  "occt-offset",
+  "occt-prim",
+@@ -715,6 +740,7 @@ dependencies = [
+  "occt-gp",
+  "occt-gprop",
+  "occt-int2d",
++ "occt-libm",
+  "occt-math",
+  "occt-shapediff",
+  "occt-testkit",
+@@ -757,6 +783,7 @@ dependencies = [
+  "occt-gp",
+  "occt-gprop",
+  "occt-int2d",
++ "occt-libm",
+  "occt-math",
+  "occt-projapprox",
+  "occt-sewing",
+diff --git a/crates/occt-approx2/Cargo.toml b/crates/occt-approx2/Cargo.toml
+index c7e5283..9a8756e 100644
+--- a/crates/occt-approx2/Cargo.toml
++++ b/crates/occt-approx2/Cargo.toml
+@@ -17,6 +17,7 @@ occt-brepadaptor = { path = "../occt-brepadaptor" }
+ occt-approx = { path = "../occt-approx" }
+ 
+ [dev-dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-testkit = { path = "../occt-testkit" }
+ occt-topo = { path = "../occt-topo" }
+ occt-shapediff = { path = "../occt-shapediff" }
+diff --git a/crates/occt-approx2/tests/adv_approx.rs b/crates/occt-approx2/tests/adv_approx.rs
+index 8c2ad71..e42ee4e 100644
+--- a/crates/occt-approx2/tests/adv_approx.rs
++++ b/crates/occt-approx2/tests/adv_approx.rs
+@@ -25,9 +25,9 @@ impl Fn {
+             1 => {
+                 let x = b * t + c;
+                 match order {
+-                    0 => a * x.sin(),
+-                    1 => a * b * x.cos(),
+-                    _ => -a * b * b * x.sin(),
++                    0 => a * occt_libm::sin(x),
++                    1 => a * b * occt_libm::cos(x),
++                    _ => -a * b * b * occt_libm::sin(x),
+                 }
+             }
+             2 => {
+@@ -77,7 +77,7 @@ impl Fn {
+                 }
+             }
+             _ => {
+-                let th = (b * (t - c)).tanh();
++                let th = occt_libm::tanh(b * (t - c));
+                 match order {
+                     0 => a * th + e * t,
+                     1 => a * b * (1.0 - th * th) + e,
+diff --git a/crates/occt-blend/Cargo.toml b/crates/occt-blend/Cargo.toml
+index ab3b82f..1bfbb6f 100644
+--- a/crates/occt-blend/Cargo.toml
++++ b/crates/occt-blend/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 ModelingAlgorithms/TKFillet/{Blend, BlendFunc, ChFiDS, ChFiKPart}"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-blend/src/blend_func/geom_fill_circle.rs b/crates/occt-blend/src/blend_func/geom_fill_circle.rs
+index c953d2a..e13862c 100644
+--- a/crates/occt-blend/src/blend_func/geom_fill_circle.rs
++++ b/crates/occt-blend/src/blend_func/geom_fill_circle.rs
+@@ -258,8 +258,7 @@ fn poly_section_d0(
+     poles: &mut [Pnt],
+ ) {
+     let bh = poly_bh_matrix();
+-    let cos_b = angle.cos();
+-    let sin_b = angle.sin();
++    let (sin_b, cos_b) = occt_libm::sin_cos(angle);
+     let v1 = Vec3::from_points(center, first_pnt);
+     let v2 = dir.crossed(&v1);
+     let beta = angle / 2.0;
+@@ -310,8 +309,7 @@ fn poly_section_d1(
+     d_poles: &mut [Vec3],
+ ) {
+     let bh = poly_bh_matrix();
+-    let cos_b = angle.cos();
+-    let sin_b = angle.sin();
++    let (sin_b, cos_b) = occt_libm::sin_cos(angle);
+     let v1 = Vec3::from_points(center, first_pnt);
+     let v2 = dir.crossed(&v1);
+     let beta = angle / 2.0;
+@@ -384,8 +382,7 @@ fn poly_section_d2(
+     d2_poles: &mut [Vec3],
+ ) {
+     let bh = poly_bh_matrix();
+-    let cos_b = angle.cos();
+-    let sin_b = angle.sin();
++    let (sin_b, cos_b) = occt_libm::sin_cos(angle);
+     let v1 = Vec3::from_points(center, first_pnt);
+     let v2 = dir.crossed(&v1);
+     let beta = angle / 2.0;
+@@ -565,8 +562,7 @@ fn quasi_section_d1(
+     let mut v1 = Vec3::from_points(center, first_pnt);
+     let mut rot = Mat::default();
+     let _ = rot.set_rotation(dir.xyz(), angle / 2.0);
+-    let sina = (angle / 2.0).sin();
+-    let cosa = (angle / 2.0).cos();
++    let (sina, cosa) = occt_libm::sin_cos(angle / 2.0);
+     let mut d = Mat::default();
+     d.set_cross(dir.xyz());
+     let mut d_prim = Mat::default();
+@@ -695,8 +691,7 @@ fn quasi_section_d2(
+     let mut v1 = Vec3::from_points(center, first_pnt);
+     let mut rot = Mat::default();
+     let _ = rot.set_rotation(dir.xyz(), angle / 2.0);
+-    let sina = (angle / 2.0).sin();
+-    let cosa = (angle / 2.0).cos();
++    let (sina, cosa) = occt_libm::sin_cos(angle / 2.0);
+     let mut d = Mat::default();
+     d.set_cross(dir.xyz());
+     let mut d_prim = Mat::default();
+@@ -925,13 +920,12 @@ pub(crate) fn get_circle(
+             weights[upp] = 1.0;
+             let np2 = nplan.crossed(ns1);
+             let alpha = angle / (nb_span as f64);
+-            let cosas2 = (alpha / 2.0).cos();
++            let cosas2 = occt_libm::cos(alpha / 2.0);
+ 
+             for i in 1..nb_span {
+                 let jj = 2 * i;
+                 let lambda = (i as f64) * alpha;
+-                let cosa = lambda.cos();
+-                let sina = lambda.sin();
++                let (sina, cosa) = occt_libm::sin_cos(lambda);
+                 let temp = crate::blend_func::corde::set_linear_form_2(cosa - 1.0, *ns1, sina, np2);
+                 poles[jj] = Pnt::from_xyz(pts1.xyz().added(temp.xyz().multiplied(rayon)));
+                 weights[jj] = 1.0;
+@@ -1013,14 +1007,12 @@ pub(crate) fn get_circle_d1(
+             let np2 = nplan.crossed(ns1);
+             let dnp2 = dnplan.crossed(ns1).added(&nplan.crossed(dn1w));
+             let alpha = angle / (nb_span as f64);
+-            let cosas2 = (alpha / 2.0).cos();
+-            let sinas2 = (alpha / 2.0).sin();
++            let (sinas2, cosas2) = occt_libm::sin_cos(alpha / 2.0);
+ 
+             for i in 1..nb_span {
+                 let jj = 2 * i;
+                 let lambda = (i as f64) * alpha;
+-                let c = lambda.cos();
+-                let s = lambda.sin();
++                let (s, c) = occt_libm::sin_cos(lambda);
+                 let temp = crate::blend_func::corde::set_linear_form_2(c - 1.0, *ns1, s, np2);
+                 poles[jj] = Pnt::from_xyz(pts1.xyz().added(temp.xyz().multiplied(rayon)));
+ 
+@@ -1165,14 +1157,12 @@ pub(crate) fn get_circle_d2(
+             d2np2 = d2np2.added(&dnplan.crossed(dn1w).multiplied(2.0));
+ 
+             let alpha = angle / (nb_span as f64);
+-            let cosas2 = (alpha / 2.0).cos();
+-            let sinas2 = (alpha / 2.0).sin();
++            let (sinas2, cosas2) = occt_libm::sin_cos(alpha / 2.0);
+ 
+             for i in 1..nb_span {
+                 let jj = 2 * i;
+                 let lambda = (i as f64) * alpha;
+-                let c = lambda.cos();
+-                let s = lambda.sin();
++                let (s, c) = occt_libm::sin_cos(lambda);
+                 let temp = crate::blend_func::corde::set_linear_form_2(c - 1.0, *ns1, s, np2);
+                 poles[jj] = Pnt::from_xyz(pts1.xyz().added(temp.xyz().multiplied(rayon)));
+ 
+diff --git a/crates/occt-blend/src/chfikpart/ch_asym_pln_con.rs b/crates/occt-blend/src/chfikpart/ch_asym_pln_con.rs
+index b13b199..0926627 100644
+--- a/crates/occt-blend/src/chfikpart/ch_asym_pln_con.rs
++++ b/crates/occt-blend/src/chfikpart/ch_asym_pln_con.rs
+@@ -111,13 +111,14 @@ pub fn make_ch_asym_pln_con(
+         }
+     } else {
+         let dis1;
+-        move_dist = dis_arg * ang_con.cos();
++        let (sin_con, cos_con) = occt_libm::sin_cos(ang_con);
++        move_dist = dis_arg * cos_con;
+         if ouvert {
+             let mut sa = ang_con.abs() + angle;
+             if (FRAC_PI_2 - sa) < precision::confusion() {
+                 return Ok(false);
+             }
+-            dis1 = move_dist * sa.tan() - dis_arg * ang_con.sin().abs();
++            dis1 = move_dist * sa.tan() - dis_arg * sin_con.abs();
+             if !dedans {
+                 sa = -sa;
+             }
+@@ -126,9 +127,9 @@ pub fn make_ch_asym_pln_con(
+             let mut sa = ang_con.abs() - angle;
+             if sa.abs() < precision::confusion() {
+                 iscylinder = true;
+-                dis1 = dis_arg * ang_con.sin().abs();
++                dis1 = dis_arg * sin_con.abs();
+             } else {
+-                dis1 = dis_arg * ang_con.sin().abs() - move_dist * sa.tan();
++                dis1 = dis_arg * sin_con.abs() - move_dist * sa.tan();
+             }
+             if sa > precision::confusion() {
+                 is_con_par = true;
+@@ -152,9 +153,9 @@ pub fn make_ch_asym_pln_con(
+         }
+ 
+         dis = if ouvert {
+-            dis1 + dis_arg * ang_con.sin().abs()
++            dis1 + dis_arg * sin_con.abs()
+         } else {
+-            dis1 - dis_arg * ang_con.sin().abs()
++            dis1 - dis_arg * sin_con.abs()
+         };
+     }
+ 
+diff --git a/crates/occt-blend/src/chfikpart/ch_asym_pln_cyl.rs b/crates/occt-blend/src/chfikpart/ch_asym_pln_cyl.rs
+index 04493f2..e1ff1e6 100644
+--- a/crates/occt-blend/src/chfikpart/ch_asym_pln_cyl.rs
++++ b/crates/occt-blend/src/chfikpart/ch_asym_pln_cyl.rs
+@@ -308,8 +308,7 @@ pub fn make_ch_asym_pln_cyl_lin(
+ 
+     if is_dis_on_p {
+         dis1 = dis;
+-        let sin_al = angle.sin();
+-        let cos_al = angle.cos();
++        let (sin_al, cos_al) = occt_libm::sin_cos(angle);
+         let h = dis1 * sin_al;
+         let cos_ah_oc = cos_a1 * sin_al + sin_a1 * cos_al;
+         let mut sin_ah_oc = sin_a1 * sin_al - cos_a1 * cos_al;
+diff --git a/crates/occt-blend/src/chfikpart/ch_pln_con.rs b/crates/occt-blend/src/chfikpart/ch_pln_con.rs
+index 8b52f00..794b58e 100644
+--- a/crates/occt-blend/src/chfikpart/ch_pln_con.rs
++++ b/crates/occt-blend/src/chfikpart/ch_pln_con.rs
+@@ -40,7 +40,7 @@ pub fn make_chamfer_pln_con(
+ 
+     let (mut dis1, mut dis2) = (the_dis1, the_dis2);
+     let alpha = FRAC_PI_2 - angcon;
+-    let cos_half_alpha = (alpha / 2.0).cos();
++    let cos_half_alpha = occt_libm::cos(alpha / 2.0);
+     if mode == ChamfMode::ConstThroatChamfer {
+         dis1 = the_dis1 / cos_half_alpha;
+         dis2 = dis1;
+@@ -49,8 +49,7 @@ pub fn make_chamfer_pln_con(
+         let a_dis2 = the_dis1.max(the_dis2);
+         let dis1dis1 = a_dis1 * a_dis1;
+         let dis2dis2 = a_dis2 * a_dis2;
+-        let sin_alpha = alpha.sin();
+-        let cos_alpha = alpha.cos();
++        let (sin_alpha, cos_alpha) = occt_libm::sin_cos(alpha);
+         let cotan_alpha = cos_alpha / sin_alpha;
+         dis1 = (dis2dis2 - dis1dis1).sqrt() - a_dis1 * cotan_alpha;
+         let cos_beta = (1.0 - dis1dis1 / dis2dis2).sqrt() * cos_alpha + a_dis1 / a_dis2 * sin_alpha;
+@@ -58,7 +57,7 @@ pub fn make_chamfer_pln_con(
+         dis2 = full_dist1 - a_dis1 / sin_alpha;
+     }
+ 
+-    let sincon = angcon.sin().abs();
++    let sincon = occt_libm::sin(angcon).abs();
+     let pos_pl = pln.position();
+     let mut dpl = pos_pl.x_direction().crossed(pos_pl.y_direction())?;
+     if or1 == Orientation::Reversed {
+@@ -81,12 +80,12 @@ pub fn make_chamfer_pln_con(
+     let angle = if !ouvert {
+         if (dis1 - dis2 * sincon).abs() > precision::confusion() {
+             let abscos = (dis2 - dis1 * sincon).abs();
+-            ((dis1 * angcon.cos()) / abscos).atan()
++            ((dis1 * occt_libm::cos(angcon)) / abscos).atan()
+         } else {
+             angcon
+         }
+     } else {
+-        ((dis1 * angcon.cos()) / (dis2 + dis1 * sincon)).atan()
++        ((dis1 * occt_libm::cos(angcon)) / (dis2 + dis1 * sincon)).atan()
+     };
+ 
+     make_ch_asym_pln_con(
+diff --git a/crates/occt-blend/src/chfikpart/ch_pln_pln.rs b/crates/occt-blend/src/chfikpart/ch_pln_pln.rs
+index c4e178c..422d0fa 100644
+--- a/crates/occt-blend/src/chfikpart/ch_pln_pln.rs
++++ b/crates/occt-blend/src/chfikpart/ch_pln_pln.rs
+@@ -67,7 +67,7 @@ pub fn make_chamfer_pln_pln(
+ 
+     let (mut dis1, mut dis2) = (the_dis1, the_dis2);
+     let alpha = vec_transl1.angle(&vec_transl2);
+-    let cos_half_alpha = (alpha / 2.0).cos();
++    let cos_half_alpha = occt_libm::cos(alpha / 2.0);
+     if mode == ChamfMode::ConstThroatChamfer {
+         dis1 = the_dis1 / cos_half_alpha;
+         dis2 = dis1;
+@@ -76,8 +76,7 @@ pub fn make_chamfer_pln_pln(
+         let a_dis2 = the_dis1.max(the_dis2);
+         let dis1dis1 = a_dis1 * a_dis1;
+         let dis2dis2 = a_dis2 * a_dis2;
+-        let sin_alpha = alpha.sin();
+-        let cos_alpha = alpha.cos();
++        let (sin_alpha, cos_alpha) = occt_libm::sin_cos(alpha);
+         let cotan_alpha = cos_alpha / sin_alpha;
+         dis1 = (dis2dis2 - dis1dis1).sqrt() - a_dis1 * cotan_alpha;
+         let cos_beta = (1.0 - dis1dis1 / dis2dis2).sqrt() * cos_alpha + a_dis1 / a_dis2 * sin_alpha;
+diff --git a/crates/occt-blend/src/chfikpart/fil_pln_pln.rs b/crates/occt-blend/src/chfikpart/fil_pln_pln.rs
+index 723f404..b22ccbc 100644
+--- a/crates/occt-blend/src/chfikpart/fil_pln_pln.rs
++++ b/crates/occt-blend/src/chfikpart/fil_pln_pln.rs
+@@ -54,7 +54,7 @@ pub fn make_fillet_pln_pln(
+     let ang = d1.angle(&d2);
+     let v = Vec3::from_xyz(d1.xyz()).added(&Vec3::from_xyz(d2.xyz()));
+     let s = Dir::from_vec(v)?;
+-    let fac = radius / (ang / 2.0).cos();
++    let fac = radius / occt_libm::cos(ang / 2.0);
+     let c = Pnt::new(
+         pv.x() + fac * s.x(),
+         pv.y() + fac * s.y(),
+diff --git a/crates/occt-bnd/Cargo.toml b/crates/occt-bnd/Cargo.toml
+index 80e5ad8..d23b9b0 100644
+--- a/crates/occt-bnd/Cargo.toml
++++ b/crates/occt-bnd/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 Bnd, BndLib/GeomBndLib and BRepBndLib: bounding boxes"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-bspl = { path = "../occt-bspl" }
+ occt-math = { path = "../occt-math" }
+diff --git a/crates/occt-bnd/src/bndlib.rs b/crates/occt-bnd/src/bndlib.rs
+index 54b26c0..44f3b08 100644
+--- a/crates/occt-bnd/src/bndlib.rs
++++ b/crates/occt-bnd/src/bndlib.rs
+@@ -20,7 +20,7 @@ const YMULT: [f64; 8] = [0., COS_PI4, 1., COS_PI4, 0., -COS_PI4, -1., -COS_PI4];
+ 
+ #[inline]
+ fn cos_alone(x: f64) -> f64 {
+-    std::hint::black_box(x).cos()
++    occt_libm::cos(x)
+ }
+ 
+ /// A point type of the `Compute` template (gp_Pnt or gp_Pnt2d) and its box.
+diff --git a/crates/occt-bop/Cargo.toml b/crates/occt-bop/Cargo.toml
+index 4472468..93c4a1c 100644
+--- a/crates/occt-bop/Cargo.toml
++++ b/crates/occt-bop/Cargo.toml
+@@ -6,6 +6,7 @@ license.workspace = true
+ publish.workspace = true
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-parallel = { path = "../occt-parallel" }
+ occt-math = { path = "../occt-math" }
+diff --git a/crates/occt-bop/src/bopalgo/wire_splitter.rs b/crates/occt-bop/src/bopalgo/wire_splitter.rs
+index a3c47ab..90a79a8 100644
+--- a/crates/occt-bop/src/bopalgo/wire_splitter.rs
++++ b/crates/occt-bop/src/bopalgo/wire_splitter.rs
+@@ -782,7 +782,8 @@ fn refine_angle_2d(
+ 
+     for i in 0..2 {
+         let ai = if i == 0 { a1 } else { a2 + PI };
+-        let Ok(diri) = Dir2d::new(ai.cos(), ai.sin()) else {
++        let (s, c) = occt_libm::sin_cos(ai);
++        let Ok(diri) = Dir2d::new(c, s) else {
+             continue;
+         };
+         let li = tools::make_line2d(pv, diri);
+diff --git a/crates/occt-brepfill/Cargo.toml b/crates/occt-brepfill/Cargo.toml
+index a43dd2b..8dff5af 100644
+--- a/crates/occt-brepfill/Cargo.toml
++++ b/crates/occt-brepfill/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 TKBool/BRepFill (sweeps & lofts) and TKOffset/BRepOffsetAPI/{MakePipe, MakePipeShell, ThruSections}"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-brepfill/src/corner.rs b/crates/occt-brepfill/src/corner.rs
+index 37f502e..d2f9586 100644
+--- a/crates/occt-brepfill/src/corner.rs
++++ b/crates/occt-brepfill/src/corner.rs
+@@ -209,8 +209,7 @@ fn extract_section_edges(sec: &mut dyn SectionLaw) -> Result<Option<Vec<SecEdgeK
+                 };
+                 // Normalize x_dir/y_dir to start at u0 = 0 if full circle
+                 if is_full {
+-                    let c0 = u0.cos();
+-                    let s0 = u0.sin();
++                    let (s0, c0) = occt_libm::sin_cos(u0);
+                     let nx = Vec3(x_dir.xyz().multiplied(c0) + y_dir.xyz().multiplied(s0));
+                     let ny = Vec3(x_dir.xyz().multiplied(-s0) + y_dir.xyz().multiplied(c0));
+                     x_dir = nx;
+@@ -727,9 +726,10 @@ fn build_mitered_sweep(
+                 y_dir,
+                 u0,
+                 ..
+-            } => Pnt(center.xyz()
+-                + x_dir.xyz().multiplied(radius * u0.cos())
+-                + y_dir.xyz().multiplied(radius * u0.sin())),
++            } => {
++                let (s, c) = occt_libm::sin_cos(*u0);
++                Pnt(center.xyz() + x_dir.xyz().multiplied(radius * c) + y_dir.xyz().multiplied(radius * s))
++            }
+         };
+         q_local.push(q);
+     }
+@@ -742,9 +742,10 @@ fn build_mitered_sweep(
+             y_dir,
+             u1,
+             ..
+-        } => Pnt(center.xyz()
+-            + x_dir.xyz().multiplied(radius * u1.cos())
+-            + y_dir.xyz().multiplied(radius * u1.sin())),
++        } => {
++            let (s, c) = occt_libm::sin_cos(*u1);
++            Pnt(center.xyz() + x_dir.xyz().multiplied(radius * c) + y_dir.xyz().multiplied(radius * s))
++        }
+     };
+     q_local.push(q_end);
+ 
+@@ -1072,7 +1073,7 @@ fn build_round_sweep(
+         // Inside half-ellipse in miter plane: Ax2(V, n_miter, w_in), a = R/cos(theta/2), b = R
+         // y_el = n_miter x w_in = +u.
+         // Parameter [-pi/2, +pi/2]: -pi/2 -> V_south, 0 -> inside crotch, +pi/2 -> V_north!
+-        let cos_half = (0.5 * theta).cos();
++        let cos_half = occt_libm::cos(0.5 * theta);
+         let major_r = radius / cos_half;
+         let minor_r = radius;
+         let el: HCurve = Arc::new(Curve::Ellipse(Ellipse::new(
+@@ -1506,11 +1507,12 @@ mod tests {
+         let run = 40.0;
+         let h = 5.0;
+         let turn = 120.0_f64.to_radians();
++        let (sin_turn, cos_turn) = occt_libm::sin_cos(turn);
+         let path = MakePolygon::from_points(
+             &[
+                 Pnt::new(0.0, 0.0, 0.0),
+                 Pnt::new(run, 0.0, 0.0),
+-                Pnt::new(run + run * turn.cos(), run * turn.sin(), 0.0),
++                Pnt::new(run + run * cos_turn, run * sin_turn, 0.0),
+             ],
+             false,
+         )
+diff --git a/crates/occt-brepfill/src/generator.rs b/crates/occt-brepfill/src/generator.rs
+index 83a5293..c6d4982 100644
+--- a/crates/occt-brepfill/src/generator.rs
++++ b/crates/occt-brepfill/src/generator.rs
+@@ -329,7 +329,7 @@ fn create_kpart(edge1: &Edge, edge2: &Edge, i_type: i32) -> Result<Option<HSurfa
+                 ang,
+                 k1.radius(),
+             )?));
+-            v /= ang.cos();
++            v /= occt_libm::cos(ang);
+             Some(Arc::new(Surface::RectangularTrimmed(
+                 RectangularTrimmedSurface::new(cone, aa, bb, v.min(0.0), v.max(0.0), true, true)?,
+             )))
+@@ -348,7 +348,7 @@ fn create_kpart(edge1: &Edge, edge2: &Edge, i_type: i32) -> Result<Option<HSurfa
+             }
+             let ang = (rad / v).atan();
+             let cone: HSurface = Arc::new(Surface::Cone(ConicalSurface::new(ak2, ang, 0.0)?));
+-            v /= ang.cos();
++            v /= occt_libm::cos(ang);
+             Some(Arc::new(Surface::RectangularTrimmed(
+                 RectangularTrimmedSurface::new(cone, aa, bb, v.min(0.0), v.max(0.0), true, true)?,
+             )))
+diff --git a/crates/occt-convert/Cargo.toml b/crates/occt-convert/Cargo.toml
+index 1638a6e..0e1c702 100644
+--- a/crates/occt-convert/Cargo.toml
++++ b/crates/occt-convert/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 Convert, GeomConvert and Geom2dConvert: conics, quadrics and composite curves to B-splines"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-bspl = { path = "../occt-bspl" }
+ occt-geom = { path = "../occt-geom" }
+diff --git a/crates/occt-convert/src/conic.rs b/crates/occt-convert/src/conic.rs
+index 9e6388e..81842a1 100644
+--- a/crates/occt-convert/src/conic.rs
++++ b/crates/occt-convert/src/conic.rs
+@@ -197,14 +197,14 @@ impl ConicToBSplineCurve {
+         let ox = *h.axis().x_direction();
+         let oy = *h.axis().y_direction();
+         let s = if ox.x() * oy.y() - ox.y() * oy.x() > 0. { 1. } else { -1. };
+-        let weights = vec![1., ((ul - uf) / 2.).cosh(), 1.];
+-        let delta = (ul - uf).sinh();
+-        let x = r * (ul.sinh() - uf.sinh()) / delta;
+-        let y = s * rr * (ul.cosh() - uf.cosh()) / delta;
++        let weights = vec![1., occt_libm::cosh((ul - uf) / 2.), 1.];
++        let delta = occt_libm::sinh(ul - uf);
++        let x = r * (occt_libm::sinh(ul) - occt_libm::sinh(uf)) / delta;
++        let y = s * rr * (occt_libm::cosh(ul) - occt_libm::cosh(uf)) / delta;
+         let mut poles = vec![
+-            Pnt2d::new(r * uf.cosh(), s * rr * uf.sinh()),
++            Pnt2d::new(r * occt_libm::cosh(uf), s * rr * occt_libm::sinh(uf)),
+             Pnt2d::new(x, y),
+-            Pnt2d::new(r * ul.cosh(), s * rr * ul.sinh()),
++            Pnt2d::new(r * occt_libm::cosh(ul), s * rr * occt_libm::sinh(ul)),
+         ];
+         let mut trsf = Trsf2d::default();
+         trsf.set_transformation(&h.axis().x_axis(), &gp2d::OX2D);
+diff --git a/crates/occt-convert/src/trig.rs b/crates/occt-convert/src/trig.rs
+index 61a74ee..b12070a 100644
+--- a/crates/occt-convert/src/trig.rs
++++ b/crates/occt-convert/src/trig.rs
+@@ -9,12 +9,12 @@ pub(crate) fn sin_cos(x: f64) -> (f64, f64) {
+ /// A lone libm `cos` call (`black_box` keeps LLVM from merging it with a `sin` of the same value).
+ #[inline]
+ pub(crate) fn cos1(x: f64) -> f64 {
+-    std::hint::black_box(x).cos()
++    occt_libm::cos(x)
+ }
+ 
+ /// A lone libm `sin` call.
+ #[allow(dead_code)]
+ #[inline]
+ pub(crate) fn sin1(x: f64) -> f64 {
+-    std::hint::black_box(x).sin()
++    occt_libm::sin(x)
+ }
+diff --git a/crates/occt-extrema/Cargo.toml b/crates/occt-extrema/Cargo.toml
+index 4cb9ed0..894bf93 100644
+--- a/crates/occt-extrema/Cargo.toml
++++ b/crates/occt-extrema/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 Extrema (point-curve, point-surface), ProjLib and GeomProjLib/GeomAPI projections"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-bspl = { path = "../occt-bspl" }
+ occt-math = { path = "../occt-math" }
+diff --git a/crates/occt-extrema/src/ext_pels.rs b/crates/occt-extrema/src/ext_pels.rs
+index c13ef87..2d8751b 100644
+--- a/crates/occt-extrema/src/ext_pels.rs
++++ b/crates/occt-extrema/src/ext_pels.rs
+@@ -74,7 +74,7 @@ impl ExtPElS {
+         let my_z = Vec3::from_dir(&pos.x_direction().crossed(pos.y_direction())?);
+         let mp = Vec3::from_points(&m, p);
+         let l2 = mp.square_magnitude();
+-        let vm = -(s.ref_radius() / a.sin());
++        let vm = -(s.ref_radius() / occt_libm::sin(a));
+         if l2 < tol * tol {
+             self.sq_dist[0] = l2;
+             self.point[0] = POnSurf::new(0.0, vm, m);
+@@ -118,11 +118,11 @@ impl ExtPElS {
+         let (mut v1, mut v2);
+         if !same {
+             b = PI - b;
+-            v1 = -l * (b - a).cos();
+-            v2 = -l * (b + a).cos();
++            v1 = -l * occt_libm::cos(b - a);
++            v2 = -l * occt_libm::cos(b + a);
+         } else {
+-            v1 = l * (b - a).cos();
+-            v2 = l * (b + a).cos();
++            v1 = l * occt_libm::cos(b - a);
++            v2 = l * occt_libm::cos(b + a);
+         }
+         let sense = oz.dot(&Vec3::from_dir(&Dir::from_vec(dir_z)?));
+         v1 *= sense;
+diff --git a/crates/occt-extrema/src/proj_lib/mod.rs b/crates/occt-extrema/src/proj_lib/mod.rs
+index 7d51438..208c01e 100644
+--- a/crates/occt-extrema/src/proj_lib/mod.rs
++++ b/crates/occt-extrema/src/proj_lib/mod.rs
+@@ -315,7 +315,7 @@ pub fn project_cone(cone: &Cone, c: &Elementary) -> Result<Projector> {
+             if u < 0.0 {
+                 u += 2.0 * PI;
+             }
+-            let v = z / cone.semi_angle().cos();
++            let v = z / occt_libm::cos(cone.semi_angle());
+             let d2d = if zcone.dot(&zcir) > 0.0 { Dir2d::new(1.0, 0.0)? } else { Dir2d::new(-1.0, 0.0)? };
+             r.lin = Lin2d::new(Pnt2d::new(u, v), d2d);
+             r.done = true;
+diff --git a/crates/occt-extrema2/Cargo.toml b/crates/occt-extrema2/Cargo.toml
+index 031674b..5eb19d5 100644
+--- a/crates/occt-extrema2/Cargo.toml
++++ b/crates/occt-extrema2/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 Extrema (GenExtPS, ExtPExtS/ExtPRevS, curve/curve, curve/surface, surface/surface), GeomGridEval, IntCurveSurface polyhedral path and BRepExtrema_DistShapeShape"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-extrema2/src/grid_eval.rs b/crates/occt-extrema2/src/grid_eval.rs
+index 06ba3d3..6e13198 100644
+--- a/crates/occt-extrema2/src/grid_eval.rs
++++ b/crates/occt-extrema2/src/grid_eval.rs
+@@ -687,7 +687,7 @@ pub fn curve_grid_geom(c: &HCurve, ps: &[f64]) -> Result<Vec<Pnt>> {
+             let (o, x, y) = (*hy.location(), hy.x_axis().direction().xyz(), hy.y_axis().direction().xyz());
+             let (ma, mi) = (hy.major_radius(), hy.minor_radius());
+             for &u in ps {
+-                let (ch, sh) = (u.cosh(), u.sinh());
++                let (ch, sh) = (occt_libm::cosh(u), occt_libm::sinh(u));
+                 out.push(Pnt::new(
+                     o.x() + ma * ch * x.x + mi * sh * y.x,
+                     o.y() + ma * ch * x.y + mi * sh * y.y,
+diff --git a/crates/occt-extrema2/src/int_cs/quadric.rs b/crates/occt-extrema2/src/int_cs/quadric.rs
+index 5b6ec27..98d2cb6 100644
+--- a/crates/occt-extrema2/src/int_cs/quadric.rs
++++ b/crates/occt-extrema2/src/int_cs/quadric.rs
+@@ -125,7 +125,7 @@ impl Quadric {
+         self.lin.set_position(*self.ax3.axis());
+         self.prm1 = c.ref_radius();
+         self.prm2 = c.semi_angle();
+-        self.prm3 = self.prm2.cos();
++        self.prm3 = occt_libm::cos(self.prm2);
+         self.prm4 = 0.0;
+     }
+     pub fn set_torus(&mut self, t: &Torus) {
+diff --git a/crates/occt-fillet/Cargo.toml b/crates/occt-fillet/Cargo.toml
+index e843873..2561e96 100644
+--- a/crates/occt-fillet/Cargo.toml
++++ b/crates/occt-fillet/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 ModelingAlgorithms/TKFillet/{BRepBlend, ChFi3d, BRepFilletAPI}"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-fillet/src/brep_blend/rst.rs b/crates/occt-fillet/src/brep_blend/rst.rs
+index ca43cc0..c023c69 100644
+--- a/crates/occt-fillet/src/brep_blend/rst.rs
++++ b/crates/occt-fillet/src/brep_blend/rst.rs
+@@ -161,7 +161,7 @@ impl RstRstConstRad {
+     }
+ 
+     pub fn get_minimal_norm(&self) -> f64 {
+-        self.ray.abs() * self.minang.sin().abs()
++        self.ray.abs() * occt_libm::sin(self.minang).abs()
+     }
+ }
+ 
+diff --git a/crates/occt-fillet/src/chfi3d/axisym_chamfer.rs b/crates/occt-fillet/src/chfi3d/axisym_chamfer.rs
+index 0a8f120..49fd02a 100644
+--- a/crates/occt-fillet/src/chfi3d/axisym_chamfer.rs
++++ b/crates/occt-fillet/src/chfi3d/axisym_chamfer.rs
+@@ -201,7 +201,8 @@ fn face_outward_normal_rz(
+             let r_hat = rad.normalized().ok()?;
+             let ang = cone.semi_angle();
+             // dS/du x dS/dv points along cos(ang) * r_hat - sin(ang) * ax
+-            r_hat.scaled(ang.cos()).subtracted(&ax.scaled(ang.sin()))
++            let (s, c) = occt_libm::sin_cos(ang);
++            r_hat.scaled(c).subtracted(&ax.scaled(s))
+         }
+         Surface::Sphere(sph) => {
+             let dv = Vec3::from_points(sph.position().location(), p_test);
+@@ -260,7 +261,8 @@ fn step_chord_along_segment(seg: &MeridianSeg, at_end: bool, d: f64) -> Result<(
+             } else {
+                 phi_start + dir_sign * delta
+             };
+-            let p = RZ::new(radius * phi_new.cos(), z_center + radius * phi_new.sin());
++            let (s, c) = occt_libm::sin_cos(phi_new);
++            let p = RZ::new(radius * c, z_center + radius * s);
+             Ok((p, phi_new))
+         }
+     }
+@@ -292,7 +294,8 @@ fn tangent_into_segment(seg: &MeridianSeg, at_end: bool) -> Result<(f64, f64)> {
+             } else {
+                 (phi_start, dir_sign)
+             };
+-            Ok((-s * phi.sin(), s * phi.cos()))
++            let (sin_phi, cos_phi) = occt_libm::sin_cos(phi);
++            Ok((-s * sin_phi, s * cos_phi))
+         }
+     }
+ }
+@@ -319,9 +322,10 @@ fn intersect_bevel_with_segment(
+     let cross = t_ref_to_e.0 * t_other.1 - t_ref_to_e.1 * t_other.0;
+     let rot_sign = if cross >= 0.0 { 1.0 } else { -1.0 };
+     let perp = (-rot_sign * t_ref_to_e.1, rot_sign * t_ref_to_e.0);
++    let (sin_a, cos_a) = occt_libm::sin_cos(angle);
+     let ray = (
+-        t_ref_to_e.0 * angle.cos() + perp.0 * angle.sin(),
+-        t_ref_to_e.1 * angle.cos() + perp.1 * angle.sin(),
++        t_ref_to_e.0 * cos_a + perp.0 * sin_a,
++        t_ref_to_e.1 * cos_a + perp.1 * sin_a,
+     );
+ 
+     match other_seg.kind {
+@@ -636,9 +640,10 @@ pub(crate) fn try_build_axisymmetric_chamfer(
+                     _ => return Ok(None),
+                 };
+                 let phi_mid = 0.5 * (phi_a + phi_b);
++                let (sin_mid, cos_mid) = occt_libm::sin_cos(phi_mid);
+                 let p_mid = origin
+-                    .translated(&x_vec.scaled(r_s * phi_mid.cos()))
+-                    .translated(&z_vec.scaled(z_c + r_s * phi_mid.sin()));
++                    .translated(&x_vec.scaled(r_s * cos_mid))
++                    .translated(&z_vec.scaled(z_c + r_s * sin_mid));
+                 let Some((nr, nz)) = face_outward_normal_rz(
+                     &face,
+                     &surf,
+@@ -650,14 +655,16 @@ pub(crate) fn try_build_axisymmetric_chamfer(
+                 ) else {
+                     return Ok(None);
+                 };
+-                let outward_dot = nr * phi_mid.cos() + nz * phi_mid.sin();
++                let outward_dot = nr * cos_mid + nz * sin_mid;
+                 let (ps, pe) = if outward_dot >= 0.0 {
+                     (phi_a, phi_b)
+                 } else {
+                     (phi_b, phi_a)
+                 };
+-                let start = RZ::new((r_s * ps.cos()).max(0.0), z_c + r_s * ps.sin());
+-                let end = RZ::new((r_s * pe.cos()).max(0.0), z_c + r_s * pe.sin());
++                let (sin_ps, cos_ps) = occt_libm::sin_cos(ps);
++                let start = RZ::new((r_s * cos_ps).max(0.0), z_c + r_s * sin_ps);
++                let (sin_pe, cos_pe) = occt_libm::sin_cos(pe);
++                let end = RZ::new((r_s * cos_pe).max(0.0), z_c + r_s * sin_pe);
+                 MeridianSeg {
+                     start,
+                     end,
+diff --git a/crates/occt-fillet/src/chfi3d/general_builder.rs b/crates/occt-fillet/src/chfi3d/general_builder.rs
+index 3d1e1a4..b23bf49 100644
+--- a/crates/occt-fillet/src/chfi3d/general_builder.rs
++++ b/crates/occt-fillet/src/chfi3d/general_builder.rs
+@@ -546,7 +546,8 @@ fn make_arc_edge_on_plane(
+     let z_dir = *pos.direction();
+ 
+     let center_3d = from_2d(&origin, &x_vec, &y_vec, center_uv);
+-    let rad_x_3d = Dir::from_vec(x_vec.scaled(a0.cos()).added(&y_vec.scaled(a0.sin())))?;
++    let (sin_a0, cos_a0) = occt_libm::sin_cos(a0);
++    let rad_x_3d = Dir::from_vec(x_vec.scaled(cos_a0).added(&y_vec.scaled(sin_a0)))?;
+     let ax2 = Ax2::new(center_3d, z_dir, rad_x_3d)?;
+     let circ = Circ::new(ax2, r)?;
+     let c3d = Arc::new(Curve::Circle(Circle::from_circ(&circ)));
+@@ -560,7 +561,7 @@ fn make_arc_edge_on_plane(
+     bb.update_vertex_on_edge(&vr, sweep, &e, TOL)?;
+     bb.range(&e, 0.0, sweep, false)?;
+ 
+-    let ax2d = Ax2d::new(Pnt2d::new(center_uv.0, center_uv.1), Dir2d::new(a0.cos(), a0.sin())?);
++    let ax2d = Ax2d::new(Pnt2d::new(center_uv.0, center_uv.1), Dir2d::new(cos_a0, sin_a0)?);
+     let c2d = Arc::new(Curve2d::Circle(Circle2d::new(&ax2d, r, true)?));
+     bb.update_edge_pcurve_face(&e, Some(c2d), face, TOL)?;
+     bb.range(&e, 0.0, sweep, false)?;
+@@ -598,7 +599,7 @@ fn build_profile_face(
+     let ndot = dot2(n1, n2).clamp(-1.0 + 1e-9, 1.0 - 1e-9);
+     let theta = PI - ndot.acos();
+     let half = 0.5 * theta;
+-    let sin_h = half.sin();
++    let sin_h = occt_libm::sin(half);
+     let tan_h = half.tan();
+     if sin_h < 1e-6 || tan_h < 1e-6 {
+         return Err(Error::Construction("degenerate dihedral angle"));
+@@ -773,7 +774,7 @@ fn resolve_chamfer_dists(
+             if !angle.is_finite() || angle <= 1e-6 || theta + angle >= PI - 1e-6 {
+                 return Err(Error::Domain("chamfer angle out of range for dihedral angle"));
+             }
+-            d1 * angle.sin() / (theta + angle).sin()
++            d1 * occt_libm::sin(angle) / occt_libm::sin(theta + angle)
+         }
+     };
+     if let Some(rf) = ref_face_fp {
+@@ -1095,7 +1096,8 @@ fn prepare_specs(
+                             let s_nappe = if r_signed >= 0.0 { 1.0 } else { -1.0 };
+                             // Tangent in (r_hat, z_dir): (s_nappe * sin(alpha), s_z * cos(alpha))
+                             // Unit normal in (r_hat, z_dir): (cos(alpha), -s_nappe * s_z * sin(alpha))
+-                            Some((alpha.cos(), -s_nappe * s_z * alpha.sin()))
++                            let (sin_alpha, cos_alpha) = occt_libm::sin_cos(alpha);
++                            Some((cos_alpha, -s_nappe * s_z * sin_alpha))
+                         }
+                         _ => None,
+                     }
+@@ -2242,7 +2244,7 @@ fn build_step_tool(
+             let ndot = n1.dot(n2).clamp(-1.0 + 1e-9, 1.0 - 1e-9);
+             let theta = PI - ndot.acos();
+             let half = 0.5 * theta;
+-            let sin_h = half.sin();
++            let sin_h = occt_libm::sin(half);
+             let tan_h = half.tan();
+ 
+             // Handle variable-radius planar-planar fillet (`r1 != r2`).
+@@ -2936,7 +2938,7 @@ fn build_step_tool(
+             let ndot = dot2(*n1_rz, *n2_rz).clamp(-1.0 + 1e-9, 1.0 - 1e-9);
+             let theta = PI - ndot.acos();
+             let half = 0.5 * theta;
+-            let sin_h = half.sin();
++            let sin_h = occt_libm::sin(half);
+             let tan_h = half.tan();
+ 
+             let (is_fillet, d1, d2) = match &spec.op {
+@@ -2994,7 +2996,8 @@ fn build_step_tool(
+             let z_v = Vec3::from_dir(z_dir);
+ 
+             let r_hat_at = |ang: f64| -> Vec3 {
+-                x_v.scaled(ang.cos()).added(&y_v.scaled(ang.sin()))
++                let (s, c) = occt_libm::sin_cos(ang);
++                x_v.scaled(c).added(&y_v.scaled(s))
+             };
+             let pnt_rz = |rh: &Vec3, rz: (f64, f64)| -> Pnt {
+                 center.translated(&rh.scaled(rz.0)).translated(&z_v.scaled(rz.1))
+@@ -3646,8 +3649,14 @@ fn extract_planar_chain_candidate(
+ 
+             let a0 = u0.min(*u1);
+             let a1 = u0.max(*u1);
+-            let r_hat = |a: f64| x_v.scaled(a.cos()).added(&y_v.scaled(a.sin()));
+-            let t_hat = |a: f64| x_v.scaled(-a.sin()).added(&y_v.scaled(a.cos()));
++            let r_hat = |a: f64| {
++                let (s, c) = occt_libm::sin_cos(a);
++                x_v.scaled(c).added(&y_v.scaled(s))
++            };
++            let t_hat = |a: f64| {
++                let (s, c) = occt_libm::sin_cos(a);
++                x_v.scaled(-s).added(&y_v.scaled(c))
++            };
+             let n_w_at = |a: f64| r_hat(a).scaled(n2_rz.0).added(&z_v.scaled(n2_rz.1));
+             let p_start = center.translated(&r_hat(a0).scaled(*radius));
+             let p_end = center.translated(&r_hat(a1).scaled(*radius));
+@@ -4247,7 +4256,7 @@ fn build_tangent_chain_tool(
+ 
+     // Validate radial clearance & compute ONE common safe `(margin, chord_ext)` across ALL segments.
+     let theta = PI - wall_dot_plane.clamp(-1.0 + 1e-9, 1.0 - 1e-9).acos();
+-    let sin_h = (0.5 * theta).sin();
++    let sin_h = occt_libm::sin(0.5 * theta);
+     let tan_h = (0.5 * theta).tan();
+     let t_plane = if is_fillet { d_plane / tan_h } else { d_plane };
+     let t_wall = if is_fillet { d_wall / tan_h } else { d_wall };
+@@ -4308,9 +4317,10 @@ fn build_tangent_chain_tool(
+                         ..
+                     } => {
+                         let am = 0.5 * (a0 + a1);
++                        let (sin_am, cos_am) = occt_libm::sin_cos(am);
+                         let rh = Vec3::from_dir(x_dir)
+-                            .scaled(am.cos())
+-                            .added(&Vec3::from_dir(y_dir).scaled(am.sin()));
++                            .scaled(cos_am)
++                            .added(&Vec3::from_dir(y_dir).scaled(sin_am));
+                         let zv = Vec3::from_dir(z_dir);
+                         (
+                             center.translated(&rh.scaled(*radius)),
+@@ -4505,7 +4515,10 @@ fn build_tangent_chain_tool(
+                 let y_v = Vec3::from_dir(y_dir);
+                 let z_v = Vec3::from_dir(z_dir);
+                 let n_r_sign = if n2_rz.0 >= 0.0 { 1.0 } else { -1.0 };
+-                let r_hat_at = |ang: f64| x_v.scaled(ang.cos()).added(&y_v.scaled(ang.sin()));
++                let r_hat_at = |ang: f64| {
++                    let (s, c) = occt_libm::sin_cos(ang);
++                    x_v.scaled(c).added(&y_v.scaled(s))
++                };
+ 
+                 let mut ang0 = *a0;
+                 let mut ang1 = *a1;
+diff --git a/crates/occt-fillet/src/chfi3d/rolling_ball.rs b/crates/occt-fillet/src/chfi3d/rolling_ball.rs
+index 74616b8..db3421b 100644
+--- a/crates/occt-fillet/src/chfi3d/rolling_ball.rs
++++ b/crates/occt-fillet/src/chfi3d/rolling_ball.rs
+@@ -319,12 +319,12 @@ fn sample_slerp_arc(p2: &Pnt, p1: &Pnt, center: &Pnt, radius: f64, k_pts: usize)
+     if alpha < 1e-6 || alpha > PI - 1e-6 {
+         return Err(Error::Construction("degenerate rolling-ball arc angle"));
+     }
+-    let sin_a = alpha.sin();
++    let sin_a = occt_libm::sin(alpha);
+     let mut pts = Vec::with_capacity(k_pts);
+     for j in 0..k_pts {
+         let lam = j as f64 / (k_pts - 1) as f64;
+-        let w0 = ((1.0 - lam) * alpha).sin() / sin_a;
+-        let w1 = (lam * alpha).sin() / sin_a;
++        let w0 = occt_libm::sin((1.0 - lam) * alpha) / sin_a;
++        let w1 = occt_libm::sin(lam * alpha) / sin_a;
+         let dir = e0.scaled(w0).added(&e1.scaled(w1));
+         pts.push(center.translated(&dir.scaled(radius)));
+     }
+@@ -964,7 +964,7 @@ pub(crate) fn sample_var_rad_plane_cyl_sections(
+         let ang = u0 + frac * (u1 - u0);
+         let r_cur = if is_full {
+             // Smooth periodic cosine blend between r1 (at u=0) and r2 (at u=PI) if full circle.
+-            0.5 * (r1 + r2) + 0.5 * (r1 - r2) * (2.0 * PI * frac).cos()
++            0.5 * (r1 + r2) + 0.5 * (r1 - r2) * occt_libm::cos(2.0 * PI * frac)
+         } else {
+             r1 + (r2 - r1) * frac
+         };
+@@ -974,8 +974,9 @@ pub(crate) fn sample_var_rad_plane_cyl_sections(
+         if radius_cyl + wp_r * r_cur <= 1e-4 {
+             return Err(Error::RadiusTooBig("variable fillet radius exceeds cylinder radius"));
+         }
+-        let r_hat = x_v.scaled(ang.cos()).added(&y_v.scaled(ang.sin()));
+-        let t_hat = x_v.scaled(-ang.sin()).added(&y_v.scaled(ang.cos()));
++        let (s, c) = occt_libm::sin_cos(ang);
++        let r_hat = x_v.scaled(c).added(&y_v.scaled(s));
++        let t_hat = x_v.scaled(-s).added(&y_v.scaled(c));
+         let e_pt = center.translated(&r_hat.scaled(radius_cyl));
+         let n1_perp = z_v.scaled(n_p_sign); // Plane normal
+         let n2_perp = r_hat.scaled(n_r_sign); // Cylinder normal
+@@ -1295,7 +1296,7 @@ fn compute_backing_points(sec: &CrossSection, is_convex: bool, m: f64) -> (Pnt,
+ 
+     let ndot = sec.n1_perp.dot(&sec.n2_perp).clamp(-0.9999, 0.9999);
+     let theta = PI - ndot.acos();
+-    let sin_h = (0.5 * theta).sin().max(0.15);
++    let sin_h = occt_libm::sin(0.5 * theta).max(0.15);
+     let b_out = sec
+         .n1_perp
+         .added(&sec.n2_perp)
+@@ -1655,7 +1656,7 @@ pub(crate) fn build_var_rad_planar_tool(
+     let ndot = n1.dot(n2).clamp(-1.0 + 1e-9, 1.0 - 1e-9);
+     let theta = PI - ndot.acos();
+     let half = 0.5 * theta;
+-    let sin_h = half.sin();
++    let sin_h = occt_libm::sin(half);
+     let tan_h = half.tan();
+     if sin_h < 1e-6 || tan_h < 1e-6 {
+         return Err(Error::Construction("degenerate dihedral angle for variable fillet"));
+@@ -2243,7 +2244,7 @@ pub(crate) fn apply_var_rad_planar_direct(
+     let ndot = n1.dot(n2).clamp(-1.0 + 1e-9, 1.0 - 1e-9);
+     let theta = PI - ndot.acos();
+     let half = 0.5 * theta;
+-    let sin_h = half.sin();
++    let sin_h = occt_libm::sin(half);
+     let tan_h = half.tan();
+     if sin_h < 1e-6 || tan_h < 1e-6 {
+         return Ok(None);
+diff --git a/crates/occt-fillet/src/chfi3d/solid_builder.rs b/crates/occt-fillet/src/chfi3d/solid_builder.rs
+index 0ca34af..f17172f 100644
+--- a/crates/occt-fillet/src/chfi3d/solid_builder.rs
++++ b/crates/occt-fillet/src/chfi3d/solid_builder.rs
+@@ -2246,7 +2246,7 @@ fn build_cylinder_rim(
+                     Ax3::new(c_cone, zdir.reversed(), xdir)?
+                 };
+                 let v_out = 0.0;
+-                let v_in = d_h / semi_ang.cos();
++                let v_in = d_h / occt_libm::cos(semi_ang);
+                 let cone = ConicalSurface::new(cone_ax3, -semi_ang, cyl.radius)?;
+                 let hs_cone = Arc::new(Surface::Cone(cone));
+                 let (ia, ib) = if is_top { (iv_outer, iv_apex) } else { (iv_apex, iv_outer) };
+@@ -2342,13 +2342,13 @@ fn build_cylinder_rim(
+                 (
+                     Ax3::new(c_cone, zdir, xdir)?,
+                     0.0,
+-                    d_h / semi_ang.cos(),
++                    d_h / occt_libm::cos(semi_ang),
+                 )
+             } else {
+                 (
+                     Ax3::new(c_cone, zdir.reversed(), xdir)?,
+                     0.0,
+-                    d_h / semi_ang.cos(),
++                    d_h / occt_libm::cos(semi_ang),
+                 )
+             };
+             let cone = ConicalSurface::new(cone_ax3, -semi_ang, cyl.radius)?;
+diff --git a/crates/occt-geomfill/Cargo.toml b/crates/occt-geomfill/Cargo.toml
+index 4644aa6..d9724ad 100644
+--- a/crates/occt-geomfill/Cargo.toml
++++ b/crates/occt-geomfill/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 TKGeomAlgo/{Law, AppBlend, GeomFill}: Law functions, AppBlend_Approx/AppSurf, GeomFill trihedron/location/section laws, Sweep, Pipe, BSplineCurves, Filling (Stretch/Coons/Curved), Profiler, Generator"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-geomfill/src/location/draft.rs b/crates/occt-geomfill/src/location/draft.rs
+index afc2e28..7affe79 100644
+--- a/crates/occt-geomfill/src/location/draft.rs
++++ b/crates/occt-geomfill/src/location/draft.rs
+@@ -84,7 +84,7 @@ impl<'a> FunctionDraft<'a> {
+         f: &mut Vector,
+     ) -> bool {
+         let Ok(c1) = c.d1(param) else { return false };
+-        let st = teta.sin();
++        let st = occt_libm::sin(teta);
+         f[1] = c1.d1.x() + w * dn.x() * st;
+         f[2] = c1.d1.y() + w * dn.y() * st;
+         f[3] = c1.d1.z() + w * dn.z() * st;
+@@ -101,7 +101,7 @@ impl<'a> FunctionDraft<'a> {
+         f: &mut Vector,
+     ) -> bool {
+         let Ok(c2) = c.d2(param) else { return false };
+-        let st = teta.sin();
++        let st = occt_libm::sin(teta);
+         f[1] = c2.d2.x() + w * d2n.x() * st;
+         f[2] = c2.d2.y() + w * d2n.y() * st;
+         f[3] = c2.d2.z() + w * d2n.z() * st;
+@@ -109,7 +109,7 @@ impl<'a> FunctionDraft<'a> {
+     }
+ 
+     pub fn deriv_tx(&self, dn: &Vec3, teta: f64, d: &mut Matrix) -> bool {
+-        let st = teta.sin();
++        let st = occt_libm::sin(teta);
+         d[(1, 1)] = dn.x() * st;
+         d[(1, 2)] = 0.0;
+         d[(1, 3)] = 0.0;
+@@ -259,7 +259,8 @@ impl LocationDraft {
+                 self.intersec = false;
+                 continue;
+             };
+-            let d = t0.binormal.multiplied(self.my_angle.cos()).added(&t0.normal.multiplied(self.my_angle.sin()));
++            let (s, c) = occt_libm::sin_cos(self.my_angle);
++            let d = t0.binormal.multiplied(c).added(&t0.normal.multiplied(s));
+             let lin = Line::new(Ax1::new(p, Dir::from_vec(d)?));
+             let ac = GeomAdaptorCurve::new(&Arc::new(Curve::Line(lin)))?;
+             let adc = AdCurve::new(CurveAdaptor::Geom(ac))?;
+@@ -363,7 +364,8 @@ impl LocationLaw for LocationDraft {
+         }
+         if self.intersec {
+             let surf = self.my_surf.as_ref().unwrap();
+-            let d = t0.binormal.multiplied(self.my_angle.cos()).added(&t0.normal.multiplied(self.my_angle.sin()));
++            let (s, c) = occt_libm::sin_cos(self.my_angle);
++            let d = t0.binormal.multiplied(c).added(&t0.normal.multiplied(s));
+             let lin = Line::new(Ax1::new(p, Dir::from_vec(d)?));
+             let g = GeomAdaptorCurve::new(&Arc::new(Curve::Line(lin)))?;
+             let (w0, u0, v0) = self.seed_for_param(param);
+@@ -407,7 +409,8 @@ impl LocationLaw for LocationDraft {
+         }
+         if self.intersec {
+             let surf = self.my_surf.as_ref().unwrap();
+-            let d = t1.binormal.multiplied(self.my_angle.cos()).added(&t1.normal.multiplied(self.my_angle.sin()));
++            let (s, c) = occt_libm::sin_cos(self.my_angle);
++            let d = t1.binormal.multiplied(c).added(&t1.normal.multiplied(s));
+             let lin = Line::new(Ax1::new(c1.p, Dir::from_vec(d)?));
+             let g = GeomAdaptorCurve::new(&Arc::new(Curve::Line(lin)))?;
+             let (w0, u0, v0) = self.seed_for_param(param);
+@@ -471,7 +474,8 @@ impl LocationLaw for LocationDraft {
+         }
+         if self.intersec {
+             let surf = self.my_surf.as_ref().unwrap();
+-            let d = t2.binormal.multiplied(self.my_angle.cos()).added(&t2.normal.multiplied(self.my_angle.sin()));
++            let (s, c) = occt_libm::sin_cos(self.my_angle);
++            let d = t2.binormal.multiplied(c).added(&t2.normal.multiplied(s));
+             let lin = Line::new(Ax1::new(c2.p, Dir::from_vec(d)?));
+             let g = GeomAdaptorCurve::new(&Arc::new(Curve::Line(lin)))?;
+             let (w0, u0, v0) = self.seed_for_param(param);
+diff --git a/crates/occt-geomfill/src/sweep.rs b/crates/occt-geomfill/src/sweep.rs
+index e2e31ec..5768c82 100644
+--- a/crates/occt-geomfill/src/sweep.rs
++++ b/crates/occt-geomfill/src/sweep.rs
+@@ -678,8 +678,8 @@ impl<'a> Sweep<'a> {
+                         self.s_error = err_cone;
+                         let axis = Ax3::new(centre0, Dir::from_vec(dir_vec)?, Dir::from_vec(n)?)?;
+                         let cs = ConicalSurface::new(axis, angle, c_0.radius())?;
+-                        v_first = self.first / angle.cos();
+-                        v_last = self.last / angle.cos();
++                        v_first = self.first / occt_libm::cos(angle);
++                        v_last = self.last / occt_libm::cos(angle);
+                         u_first = ac_0.first_parameter();
+                         u_last = ac_0.last_parameter();
+                         let s_tmp = Surface::Cone(cs);
+diff --git a/crates/occt-geomfill/src/trihedron/corrected_frenet.rs b/crates/occt-geomfill/src/trihedron/corrected_frenet.rs
+index 010cdf9..1dc3909 100644
+--- a/crates/occt-geomfill/src/trihedron/corrected_frenet.rs
++++ b/crates/occt-geomfill/src/trihedron/corrected_frenet.rs
+@@ -210,9 +210,10 @@ impl CorrectedFrenet {
+         let ang_tol = angular();
+         let normal_rot = if angle.abs() > ang_tol && angle.abs() < std::f64::consts::PI - ang_tol {
+             let cross = tangent.crossed(prev_tangent).normalized()?;
++            let (s, c) = occt_libm::sin_cos(angle);
+             normal
+-                .added(&cross.crossed(normal).multiplied(angle.sin()))
+-                .added(&cross.crossed(&cross.crossed(normal)).multiplied(1.0 - angle.cos()))
++                .added(&cross.crossed(normal).multiplied(s))
++                .added(&cross.crossed(&cross.crossed(normal)).multiplied(1.0 - c))
+         } else {
+             *normal
+         };
+@@ -347,9 +348,10 @@ impl CorrectedFrenet {
+                 }
+                 at += d0.tangent;
+                 let cross = d0.tangent.crossed(&d0.normal);
++                let (s, c) = occt_libm::sin_cos(angle_at);
+                 let n_rot = cross
+-                    .multiplied(angle_at.sin())
+-                    .added(&d0.tangent.crossed(&cross).multiplied(1.0 - angle_at.cos()))
++                    .multiplied(s)
++                    .added(&d0.tangent.crossed(&cross).multiplied(1.0 - c))
+                     .added(&d0.normal.added(&an));
+                 an = n_rot;
+                 *prev_tangent = d0.tangent;
+@@ -508,9 +510,10 @@ impl TrihedronLaw for CorrectedFrenet {
+         }
+         let angle_at = self.get_angle_at(param)?;
+         let cross = d0.tangent.crossed(&d0.normal);
++        let (s, c) = occt_libm::sin_cos(angle_at);
+         d0.normal = cross
+-            .multiplied(angle_at.sin())
+-            .added(&d0.tangent.crossed(&cross).multiplied(1.0 - angle_at.cos()))
++            .multiplied(s)
++            .added(&d0.tangent.crossed(&cross).multiplied(1.0 - c))
+             .added(&d0.normal);
+         d0.binormal = d0.tangent.crossed(&d0.normal);
+         Ok(Some(d0))
+@@ -525,8 +528,7 @@ impl TrihedronLaw for CorrectedFrenet {
+         }
+         let (_, d_angle_at) = self.t_law.as_mut().unwrap().d1(param)?;
+         let angle_at = self.get_angle_at(param)?;
+-        let sina = angle_at.sin();
+-        let cosa = angle_at.cos();
++        let (sina, cosa) = occt_libm::sin_cos(angle_at);
+         let cross = d1.tangent.crossed(&d1.normal);
+         let mut dcross = Vec3::default();
+         dcross.set_linear_form_a1_v2(1.0, &d1.dtangent.crossed(&d1.normal), &d1.tangent.crossed(&d1.dnormal));
+@@ -554,8 +556,7 @@ impl TrihedronLaw for CorrectedFrenet {
+         }
+         let (_, d_angle_at, d2_angle_at) = self.t_law.as_mut().unwrap().d2(param)?;
+         let angle_at = self.get_angle_at(param)?;
+-        let sina = angle_at.sin();
+-        let cosa = angle_at.cos();
++        let (sina, cosa) = occt_libm::sin_cos(angle_at);
+         let cross = d2.tangent.crossed(&d2.normal);
+         let mut dcross = Vec3::default();
+         dcross.set_linear_form_a1_v2(1.0, &d2.dtangent.crossed(&d2.normal), &d2.tangent.crossed(&d2.dnormal));
+diff --git a/crates/occt-geomfill/src/trihedron/frenet.rs b/crates/occt-geomfill/src/trihedron/frenet.rs
+index 082c4ea..62988f9 100644
+--- a/crates/occt-geomfill/src/trihedron/frenet.rs
++++ b/crates/occt-geomfill/src/trihedron/frenet.rs
+@@ -184,7 +184,7 @@ impl Frenet {
+         binormal: &mut Vec3,
+         new_tangent: &Vec3,
+     ) -> bool {
+-        let inf_cos = angular().cos();
++        let inf_cos = occt_libm::cos(angular());
+         let mut axis = tangent.crossed(new_tangent);
+         let nt = axis.magnitude();
+         if nt <= REAL_SMALL {
+diff --git a/crates/occt-geomfill/src/trihedron/simple.rs b/crates/occt-geomfill/src/trihedron/simple.rs
+index 4d6d120..aa9feea 100644
+--- a/crates/occt-geomfill/src/trihedron/simple.rs
++++ b/crates/occt-geomfill/src/trihedron/simple.rs
+@@ -338,7 +338,7 @@ impl DraftTrihedron {
+ 
+     pub fn set_angle(&mut self, angle: f64) {
+         self.my_angle = std::f64::consts::FRAC_PI_2 + angle;
+-        self.my_cos = self.my_angle.cos();
++        self.my_cos = occt_libm::cos(self.my_angle);
+     }
+ 
+     fn mapped_shape(s: Shape) -> Result<Shape> {
+diff --git a/crates/occt-gp/Cargo.toml b/crates/occt-gp/Cargo.toml
+index a47708f..c494a07 100644
+--- a/crates/occt-gp/Cargo.toml
++++ b/crates/occt-gp/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 gp (geometric primitives), Precision and ElCLib/ElSLib"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ 
+ [dev-dependencies]
+ occt-testkit = { path = "../occt-testkit" }
+diff --git a/crates/occt-gp/src/elclib.rs b/crates/occt-gp/src/elclib.rs
+index 9e72f07..001cf95 100644
+--- a/crates/occt-gp/src/elclib.rs
++++ b/crates/occt-gp/src/elclib.rs
+@@ -19,42 +19,15 @@ const PIPI: f64 = PI + PI;
+ const NEGATIVE_RESOLUTION: f64 = -precision::REAL_EPSILON;
+ const RESOLUTION: f64 = precision::REAL_SMALL;
+ 
+-extern "C" {
+-    fn sincos(x: f64, sin: *mut f64, cos: *mut f64);
+-}
+-
+-/// glibc `sincos(x)` -> (sin x, cos x).
++/// `sincos(x)` -> (sin x, cos x).
+ ///
+ /// GCC merges `sin(x)` and `cos(x)` of the same argument into one `sincos` call (at -O2, glibc targets), and glibc's
+ /// `sincos` differs from its `sin`/`cos` by 1 ulp for about 0.13% of arguments (measured on glibc 2.35: 6,949 sin and
+-/// 6,847 cos differences in 10^7 uniform draws on [-100, 100]). Rust has no `sincos`, so wherever the OCCT 8.0.2
+-/// binary calls `sincos` (checked function by function in the disassembly of libTKMath) the port calls it too.
+-///
+-/// No benchmark motivates this `unsafe`: it is the only way to call the same C function OCCT's binary calls, which
+-/// is what bit-identical results need. Sound: `sincos` is a pure libm function that writes exactly two f64 through
+-/// the two pointers, which point to live, aligned, exclusively borrowed locals.
+-#[inline]
+-pub fn sin_cos(x: f64) -> (f64, f64) {
+-    let mut s = 0.0;
+-    let mut c = 0.0;
+-    // SAFETY: see above.
+-    unsafe { sincos(x, &mut s, &mut c) };
+-    (s, c)
+-}
+-
+-/// `sin(x)` as a lone libm `sin` call, where OCCT's binary calls `sin` (not `sincos`). LLVM merges `sin(x)` and
+-/// `cos(x)` of one argument into `sincos` when both land in one function after inlining (seen in the test binary),
+-/// which would change the result for ~0.13% of arguments; `black_box` makes the two arguments distinct values.
+-#[inline]
+-pub(crate) fn sin_alone(x: f64) -> f64 {
+-    std::hint::black_box(x).sin()
+-}
+-
+-/// `cos(x)` as a lone libm `cos` call (see [`sin_alone`]).
+-#[inline]
+-pub(crate) fn cos_alone(x: f64) -> f64 {
+-    std::hint::black_box(x).cos()
+-}
++/// 6,847 cos differences in 10^7 uniform draws on [-100, 100]). So wherever the OCCT 8.0.2 binary calls `sincos`
++/// (checked function by function in the disassembly of libTKMath) the port does too.
++pub use occt_libm::sin_cos;
++/// `sin(x)` and `cos(x)` where OCCT's binary calls them alone (not `sincos`).
++pub(crate) use occt_libm::{cos as cos_alone, sin as sin_alone};
+ 
+ /// ElCLib.cxx / ElSLib.cxx `normalizeAngle`: into [0, 2PI] (with OCCT's tolerances at both ends).
+ #[inline]
+@@ -223,7 +196,7 @@ pub fn ellipse_value(u: f64, pos: &Ax2, major_radius: f64, minor_radius: f64) ->
+ /// ElCLib::HyperbolaValue
+ #[inline]
+ pub fn hyperbola_value(u: f64, pos: &Ax2, major_radius: f64, minor_radius: f64) -> Pnt {
+-    conic_point(major_radius * u.cosh(), minor_radius * u.sinh(), pos)
++    conic_point(major_radius * occt_libm::cosh(u), minor_radius * occt_libm::sinh(u), pos)
+ }
+ 
+ /// ElCLib::ParabolaValue (a null focal gives the line along X).
+@@ -286,8 +259,8 @@ pub fn ellipse_d1(u: f64, pos: &Ax2, major_radius: f64, minor_radius: f64) -> (P
+ /// ElCLib::HyperbolaD1 -> (P, V1)
+ #[inline]
+ pub fn hyperbola_d1(u: f64, pos: &Ax2, major_radius: f64, minor_radius: f64) -> (Pnt, Vec3) {
+-    let xc = u.cosh();
+-    let yc = u.sinh();
++    let xc = occt_libm::cosh(u);
++    let yc = occt_libm::sinh(u);
+     let c1 = pos.x_direction().xyz();
+     let c2 = pos.y_direction().xyz();
+     (
+@@ -363,8 +336,8 @@ pub fn ellipse_d2(u: f64, pos: &Ax2, major_radius: f64, minor_radius: f64) -> (P
+ /// ElCLib::HyperbolaD2 -> (P, V1, V2)
+ #[inline]
+ pub fn hyperbola_d2(u: f64, pos: &Ax2, major_radius: f64, minor_radius: f64) -> (Pnt, Vec3, Vec3) {
+-    let xc = u.cosh();
+-    let yc = u.sinh();
++    let xc = occt_libm::cosh(u);
++    let yc = occt_libm::sinh(u);
+     let c1 = pos.x_direction().xyz();
+     let c2 = pos.y_direction().xyz();
+     let mut c0 = lf2(xc * major_radius, c1, yc * minor_radius, c2);
+@@ -490,9 +463,9 @@ fn trig_dn(u: f64, n: i32, rx: f64, ry: f64) -> (f64, f64) {
+ fn hyp_dn(u: f64, n: i32, rx: f64, ry: f64) -> (f64, f64) {
+     // OCCT's IsOdd is `n % 2 == 1`: a negative odd N is neither odd nor even and gives the zero vector.
+     if n % 2 == 1 {
+-        (rx * u.sinh(), ry * u.cosh())
++        (rx * occt_libm::sinh(u), ry * occt_libm::cosh(u))
+     } else if n % 2 == 0 {
+-        (rx * u.cosh(), ry * u.sinh())
++        (rx * occt_libm::cosh(u), ry * occt_libm::sinh(u))
+     } else {
+         (0., 0.)
+     }
+@@ -814,7 +787,7 @@ pub fn ellipse_value_2d(u: f64, pos: &Ax22d, major_radius: f64, minor_radius: f6
+ /// ElCLib::HyperbolaValue(U, gp_Ax22d, Maj, Min)
+ #[inline]
+ pub fn hyperbola_value_2d(u: f64, pos: &Ax22d, major_radius: f64, minor_radius: f64) -> Pnt2d {
+-    conic_point_2d(major_radius * u.cosh(), minor_radius * u.sinh(), pos)
++    conic_point_2d(major_radius * occt_libm::cosh(u), minor_radius * occt_libm::sinh(u), pos)
+ }
+ /// ElCLib::ParabolaValue(U, gp_Ax22d, Focal)
+ pub fn parabola_value_2d(u: f64, pos: &Ax22d, focal: f64) -> Pnt2d {
+@@ -861,7 +834,7 @@ pub fn hyperbola_d1_2d(
+     major_radius: f64,
+     minor_radius: f64,
+ ) -> (Pnt2d, Vec2d) {
+-    let (xc, yc) = (u.cosh(), u.sinh());
++    let (xc, yc) = (occt_libm::cosh(u), occt_libm::sinh(u));
+     let (x, y, p) = frame_2d(pos);
+     (
+         Pnt2d(lf2p_2d(xc * major_radius, x, yc * minor_radius, y, p)),
+@@ -921,7 +894,7 @@ pub fn hyperbola_d2_2d(
+     minor_radius: f64,
+ ) -> (Pnt2d, Vec2d, Vec2d) {
+     let (x, y, p) = frame_2d(pos);
+-    let (xc, yc) = (u.cosh(), u.sinh());
++    let (xc, yc) = (occt_libm::cosh(u), occt_libm::sinh(u));
+     let mut vxy = lf2_2d(xc * major_radius, x, yc * minor_radius, y);
+     let v2 = Vec2d(vxy);
+     vxy += p;
+diff --git a/crates/occt-gp/src/quaternion.rs b/crates/occt-gp/src/quaternion.rs
+index 52e1fe9..8bde6c0 100644
+--- a/crates/occt-gp/src/quaternion.rs
++++ b/crates/occt-gp/src/quaternion.rs
+@@ -519,14 +519,14 @@ impl QuaternionSLerp {
+             cos_omega = 0.9999;
+         }
+         let omega = cos_omega.acos();
+-        let inv = 1.0 / omega.sin();
++        let inv = 1.0 / occt_libm::sin(omega);
+         s.scale(inv);
+         e.scale(inv);
+         QuaternionSLerp { q_start: s, q_end: e, omega }
+     }
+     /// gp_QuaternionSLerp::Interpolate(T)
+     pub fn interpolate(&self, t: f64) -> Quaternion {
+-        self.q_start * ((1.0 - t) * self.omega).sin() + self.q_end * (t * self.omega).sin()
++        self.q_start * occt_libm::sin((1.0 - t) * self.omega) + self.q_end * occt_libm::sin(t * self.omega)
+     }
+ }
+ 
+diff --git a/crates/occt-hlr/Cargo.toml b/crates/occt-hlr/Cargo.toml
+index 89054bf..e32abc1 100644
+--- a/crates/occt-hlr/Cargo.toml
++++ b/crates/occt-hlr/Cargo.toml
+@@ -6,6 +6,7 @@ license.workspace = true
+ publish.workspace = true
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-hlr/src/contap/arc_function.rs b/crates/occt-hlr/src/contap/arc_function.rs
+index a766767..d9f2475 100644
+--- a/crates/occt-hlr/src/contap/arc_function.rs
++++ b/crates/occt-hlr/src/contap/arc_function.rs
+@@ -66,7 +66,7 @@ impl<'a> ArcFunction<'a> {
+     }
+     pub fn set_dir_angle(&mut self, d: &Vec3, angle: f64) {
+         self.my_dir = Dir::from_xyz(d.xyz()).unwrap_or_else(|_| Dir::from_xyz_unchecked(occt_gp::XYZ::new(0.0, 0.0, 1.0)));
+-        self.my_cos_ang = (PI * 0.5 + angle).cos();
++        self.my_cos_ang = occt_libm::cos(PI * 0.5 + angle);
+         self.my_type = TFunction::DraftStd;
+     }
+     pub fn set_eye(&mut self, eye: Pnt) {
+diff --git a/crates/occt-hlr/src/contap/cont_ana.rs b/crates/occt-hlr/src/contap/cont_ana.rs
+index 467dc41..35f4ff0 100644
+--- a/crates/occt-hlr/src/contap/cont_ana.rs
++++ b/crates/occt-hlr/src/contap/cont_ana.rs
+@@ -126,9 +126,10 @@ impl ContAna {
+             self.dir2 = d.crossed(yax.direction()).unwrap();
+         }
+         let alpha = if s.direct() { angle } else { -angle };
+-        let xyz = s.location().xyz().subtracted(d.xyz().multiplied(s.radius() * alpha.sin()));
++        let (sin_alpha, cos_alpha) = occt_libm::sin_cos(alpha);
++        let xyz = s.location().xyz().subtracted(d.xyz().multiplied(s.radius() * sin_alpha));
+         self.pt1 = Pnt::from_xyz(xyz);
+-        self.prm = s.radius() * alpha.cos();
++        self.prm = s.radius() * cos_alpha;
+         self.nb_sol = 1;
+         self.done = true;
+     }
+@@ -183,7 +184,7 @@ impl ContAna {
+         self.done = false;
+         let mut coefcos = d.dot(c.position().x_direction());
+         let mut coefsin = d.dot(c.position().y_direction());
+-        let coefcst = (PI * 0.5 + angle).cos();
++        let coefcst = occt_libm::cos(PI * 0.5 + angle);
+         let norm1 = coefcos * coefcos + coefsin * coefsin;
+         let norm2 = norm1.sqrt();
+         if coefcst.abs() < norm2 {
+@@ -272,11 +273,10 @@ impl ContAna {
+         self.done = false;
+         self.nb_sol = 0;
+         let ang = c.semi_angle();
+-        let cosa = ang.cos();
+-        let sina = ang.sin();
++        let (sina, cosa) = occt_libm::sin_cos(ang);
+         let coefcos = d.dot(c.position().x_direction());
+         let coefsin = d.dot(c.position().y_direction());
+-        let coefcst1 = (PI * 0.5 + angle).cos();
++        let coefcst1 = occt_libm::cos(PI * 0.5 + angle);
+         let norm1 = coefcos * coefcos + coefsin * coefsin;
+         let norm2 = norm1.sqrt();
+         let coefnz = d.dot(c.axis().direction()) * sina;
+diff --git a/crates/occt-hlr/src/contap/contour.rs b/crates/occt-hlr/src/contap/contour.rs
+index 431ca29..dbda4c2 100644
+--- a/crates/occt-hlr/src/contap/contour.rs
++++ b/crates/occt-hlr/src/contap/contour.rs
+@@ -162,7 +162,7 @@ impl Contour {
+                         }
+                     }
+                     TFunction::DraftStd => {
+-                        let sina = sfunc.angle().sin();
++                        let sina = occt_libm::sin(sfunc.angle());
+                         if (sfunc.direction().dot(pl.axis().direction()) + sina).abs()
+                             > precision::angular()
+                         {
+diff --git a/crates/occt-hlr/src/contap/surf_function.rs b/crates/occt-hlr/src/contap/surf_function.rs
+index 58e552c..d4fa41d 100644
+--- a/crates/occt-hlr/src/contap/surf_function.rs
++++ b/crates/occt-hlr/src/contap/surf_function.rs
+@@ -97,7 +97,7 @@ impl<'a> SurfFunction<'a> {
+     pub fn set_dir_angle(&mut self, d: &Vec3, angle: f64) {
+         self.my_dir = Dir::from_xyz(d.xyz()).unwrap_or_else(|_| Dir::from_xyz_unchecked(occt_gp::XYZ::new(0.0, 0.0, 1.0)));
+         self.my_ang = angle;
+-        self.my_cos_ang = (PI * 0.5 + angle).cos();
++        self.my_cos_ang = occt_libm::cos(PI * 0.5 + angle);
+         self.my_type = TFunction::DraftStd;
+         self.computed = false;
+         self.derived = false;
+diff --git a/crates/occt-hlr/src/contap/surf_props.rs b/crates/occt-hlr/src/contap/surf_props.rs
+index ff2b4d7..5e20085 100644
+--- a/crates/occt-hlr/src/contap/surf_props.rs
++++ b/crates/occt-hlr/src/contap/surf_props.rs
+@@ -35,9 +35,10 @@ pub fn normale(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3)> {
+             let p = elslib::cylinder_value(u, v, cy.position(), cy.radius());
+             let xax = cy.x_axis();
+             let yax = cy.y_axis();
++            let (sin_u, cos_u) = occt_libm::sin_cos(u);
+             let mut norm = Vec3::from_dir(xax.direction())
+-                .multiplied(u.cos())
+-                .added(&Vec3::from_dir(yax.direction()).multiplied(u.sin()));
++                .multiplied(cos_u)
++                .added(&Vec3::from_dir(yax.direction()).multiplied(sin_u));
+             if !cy.direct() {
+                 norm.reverse();
+             }
+@@ -47,8 +48,7 @@ pub fn normale(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3)> {
+             let co = s.cone()?;
+             let p = elslib::cone_value(u, v, co.position(), co.ref_radius(), co.semi_angle());
+             let angle = co.semi_angle();
+-            let sina = angle.sin();
+-            let cosa = angle.cos();
++            let (sina, cosa) = occt_libm::sin_cos(angle);
+             let rad = co.ref_radius();
+             if (v * sina + rad).abs() <= 1e-12 {
+                 return Ok((p, Vec3::new(0.0, 0.0, 0.0)));
+@@ -56,10 +56,11 @@ pub fn normale(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3)> {
+             let zcoef = if rad + v * sina < 0.0 { sina } else { -sina };
+             let xax = co.x_axis();
+             let yax = co.y_axis();
++            let (sin_u, cos_u) = occt_libm::sin_cos(u);
+             let mut norm = Vec3::from_dir(co.axis().direction())
+                 .multiplied(zcoef)
+-                .added(&Vec3::from_dir(xax.direction()).multiplied(cosa * u.cos()))
+-                .added(&Vec3::from_dir(yax.direction()).multiplied(cosa * u.sin()));
++                .added(&Vec3::from_dir(xax.direction()).multiplied(cosa * cos_u))
++                .added(&Vec3::from_dir(yax.direction()).multiplied(cosa * sin_u));
+             if !co.direct() {
+                 norm.reverse();
+             }
+@@ -100,9 +101,10 @@ pub fn deriv_and_norm(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3, Vec3, V
+             let (p, d1u, d1v) = elslib::cylinder_d1(u, v, cy.position(), cy.radius());
+             let xax = cy.x_axis();
+             let yax = cy.y_axis();
++            let (sin_u, cos_u) = occt_libm::sin_cos(u);
+             let mut norm = Vec3::from_dir(xax.direction())
+-                .multiplied(u.cos())
+-                .added(&Vec3::from_dir(yax.direction()).multiplied(u.sin()));
++                .multiplied(cos_u)
++                .added(&Vec3::from_dir(yax.direction()).multiplied(sin_u));
+             if !cy.direct() {
+                 norm.reverse();
+             }
+@@ -112,8 +114,7 @@ pub fn deriv_and_norm(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3, Vec3, V
+             let co = s.cone()?;
+             let (p, d1u, d1v) = elslib::cone_d1(u, v, co.position(), co.ref_radius(), co.semi_angle());
+             let angle = co.semi_angle();
+-            let sina = angle.sin();
+-            let cosa = angle.cos();
++            let (sina, cosa) = occt_libm::sin_cos(angle);
+             let rad = co.ref_radius();
+             let mut vcalc = v;
+             if (v * sina + rad).abs() <= REAL_EPSILON {
+@@ -123,10 +124,11 @@ pub fn deriv_and_norm(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3, Vec3, V
+             let zcoef = if rad + vcalc * sina < 0.0 { sina } else { -sina };
+             let xax = co.x_axis();
+             let yax = co.y_axis();
++            let (sin_u, cos_u) = occt_libm::sin_cos(u);
+             let mut norm = Vec3::from_dir(co.axis().direction())
+                 .multiplied(zcoef)
+-                .added(&Vec3::from_dir(xax.direction()).multiplied(cosa * u.cos()))
+-                .added(&Vec3::from_dir(yax.direction()).multiplied(cosa * u.sin()));
++                .added(&Vec3::from_dir(xax.direction()).multiplied(cosa * cos_u))
++                .added(&Vec3::from_dir(yax.direction()).multiplied(cosa * sin_u));
+             if !co.direct() {
+                 norm.reverse();
+             }
+@@ -169,8 +171,9 @@ pub fn norm_and_dn(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3, Vec3, Vec3
+             let yax = cy.y_axis();
+             let xdir = Vec3::from_dir(xax.direction());
+             let ydir = Vec3::from_dir(yax.direction());
+-            let mut norm = xdir.multiplied(u.cos()).added(&ydir.multiplied(u.sin()));
+-            let mut dnu = xdir.multiplied(-u.sin()).added(&ydir.multiplied(u.cos()));
++            let (sin_u, cos_u) = occt_libm::sin_cos(u);
++            let mut norm = xdir.multiplied(cos_u).added(&ydir.multiplied(sin_u));
++            let mut dnu = xdir.multiplied(-sin_u).added(&ydir.multiplied(cos_u));
+             if !cy.direct() {
+                 norm.reverse();
+                 dnu.reverse();
+@@ -181,8 +184,7 @@ pub fn norm_and_dn(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3, Vec3, Vec3
+             let co = s.cone()?;
+             let p = elslib::cone_value(u, v, co.position(), co.ref_radius(), co.semi_angle());
+             let angle = co.semi_angle();
+-            let sina = angle.sin();
+-            let cosa = angle.cos();
++            let (sina, cosa) = occt_libm::sin_cos(angle);
+             let rad = co.ref_radius();
+             let mut vcalc = v;
+             if (v * sina + rad).abs() <= REAL_EPSILON {
+@@ -194,11 +196,12 @@ pub fn norm_and_dn(s: &Surface, u: f64, v: f64) -> Result<(Pnt, Vec3, Vec3, Vec3
+             let yax = co.y_axis();
+             let xdir = Vec3::from_dir(xax.direction());
+             let ydir = Vec3::from_dir(yax.direction());
++            let (sin_u, cos_u) = occt_libm::sin_cos(u);
+             let mut norm = Vec3::from_dir(co.axis().direction())
+                 .multiplied(zcoef)
+-                .added(&xdir.multiplied(cosa * u.cos()))
+-                .added(&ydir.multiplied(cosa * u.sin()));
+-            let mut dnu = xdir.multiplied(-cosa * u.sin()).added(&ydir.multiplied(cosa * u.cos()));
++                .added(&xdir.multiplied(cosa * cos_u))
++                .added(&ydir.multiplied(cosa * sin_u));
++            let mut dnu = xdir.multiplied(-cosa * sin_u).added(&ydir.multiplied(cosa * cos_u));
+             if !co.direct() {
+                 norm.reverse();
+                 dnu.reverse();
+diff --git a/crates/occt-hlr/src/hlralgo/minmax.rs b/crates/occt-hlr/src/hlralgo/minmax.rs
+index f85009e..d9fb78a 100644
+--- a/crates/occt-hlr/src/hlralgo/minmax.rs
++++ b/crates/occt-hlr/src/hlralgo/minmax.rs
+@@ -37,20 +37,13 @@ impl MinMaxIndices {
+ 
+ /// `HLRAlgo::UpdateMinMax`.
+ pub fn update_min_max(x: f64, y: f64, z: f64, min: &mut [f64; 16], max: &mut [f64; 16]) {
+-    let cosu0 = (0.0 * PI / 14.0).cos();
+-    let sinu0 = (0.0 * PI / 14.0).sin();
+-    let cosu1 = (1.0 * PI / 14.0).cos();
+-    let sinu1 = (1.0 * PI / 14.0).sin();
+-    let cosu2 = (2.0 * PI / 14.0).cos();
+-    let sinu2 = (2.0 * PI / 14.0).sin();
+-    let cosu3 = (3.0 * PI / 14.0).cos();
+-    let sinu3 = (3.0 * PI / 14.0).sin();
+-    let cosu4 = (4.0 * PI / 14.0).cos();
+-    let sinu4 = (4.0 * PI / 14.0).sin();
+-    let cosu5 = (5.0 * PI / 14.0).cos();
+-    let sinu5 = (5.0 * PI / 14.0).sin();
+-    let cosu6 = (6.0 * PI / 14.0).cos();
+-    let sinu6 = (6.0 * PI / 14.0).sin();
++    let (sinu0, cosu0) = occt_libm::sin_cos(0.0 * PI / 14.0);
++    let (sinu1, cosu1) = occt_libm::sin_cos(1.0 * PI / 14.0);
++    let (sinu2, cosu2) = occt_libm::sin_cos(2.0 * PI / 14.0);
++    let (sinu3, cosu3) = occt_libm::sin_cos(3.0 * PI / 14.0);
++    let (sinu4, cosu4) = occt_libm::sin_cos(4.0 * PI / 14.0);
++    let (sinu5, cosu5) = occt_libm::sin_cos(5.0 * PI / 14.0);
++    let (sinu6, cosu6) = occt_libm::sin_cos(6.0 * PI / 14.0);
+ 
+     let d = [
+         cosu0 * x + sinu0 * y,
+diff --git a/crates/occt-int2d/Cargo.toml b/crates/occt-int2d/Cargo.toml
+index 1af327e..ee8cd3d 100644
+--- a/crates/occt-int2d/Cargo.toml
++++ b/crates/occt-int2d/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 2D curve/curve intersection: IntRes2d, IntCurve, IntImpParGen, Geom2dInt, Geom2dAPI_InterCurveCurve"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-geom = { path = "../occt-geom" }
+diff --git a/crates/occt-int2d/src/conic_conic1.rs b/crates/occt-int2d/src/conic_conic1.rs
+index 35ec2e2..d204d55 100644
+--- a/crates/occt-int2d/src/conic_conic1.rs
++++ b/crates/occt-int2d/src/conic_conic1.rs
+@@ -471,7 +471,7 @@ fn line_line_geometric_intersection(
+         if d > 1.0 {
+             d = 1.0;
+         }
+-        *sin_demi_angle = (0.5 * d.asin()).sin();
++        *sin_demi_angle = occt_libm::sin(0.5 * d.asin());
+         1
+     }
+ }
+diff --git a/crates/occt-intana/Cargo.toml b/crates/occt-intana/Cargo.toml
+index 9db9039..3e2c13b 100644
+--- a/crates/occt-intana/Cargo.toml
++++ b/crates/occt-intana/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 IntAna and IntAna2d (TKGeomBase): analytic intersections of lines, conics and quadrics"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ 
+diff --git a/crates/occt-intana/src/util.rs b/crates/occt-intana/src/util.rs
+index 51580f1..4edc3e7 100644
+--- a/crates/occt-intana/src/util.rs
++++ b/crates/occt-intana/src/util.rs
+@@ -110,7 +110,7 @@ pub(crate) fn lin_normal(l: &Lin, p: &Pnt) -> Lin {
+ /// argument into `sincos`, which differs from glibc's `sin` by 1 ulp on ~0.13% of arguments).
+ #[inline]
+ pub(crate) fn sin_alone(x: f64) -> f64 {
+-    std::hint::black_box(x).sin()
++    occt_libm::sin(x)
+ }
+ 
+ /// glibc `sincos(x)` -> (sin x, cos x), where OCCT's binary calls `sincos`.
+diff --git a/crates/occt-intss/Cargo.toml b/crates/occt-intss/Cargo.toml
+index 1c2dfe5..98a71e7 100644
+--- a/crates/occt-intss/Cargo.toml
++++ b/crates/occt-intss/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 surface/surface intersection without approximation: IntSurf, IntPatch (data model, ImpImp, PrmPrm), IntImp, IntWalk, IntPolyh, IntStart"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-intss/src/intpatch/impimp/cycy.rs b/crates/occt-intss/src/intpatch/impimp/cycy.rs
+index 3f1d455..ac1e123 100644
+--- a/crates/occt-intss/src/intpatch/impimp/cycy.rs
++++ b/crates/occt-intss/src/intpatch/impimp/cycy.rs
+@@ -378,7 +378,7 @@ pub(super) fn cyl_cyl_compute_u2(
+ 
+     let sign = if wl_index != 0 { -1.0 } else { 1.0 };
+ 
+-    let mut arg = (u1par - coeffs.fi1).cos();
++    let mut arg = occt_libm::cos(u1par - coeffs.fi1);
+     arg = coeffs.b * arg + coeffs.c;
+ 
+     if arg >= tol {
+@@ -1334,7 +1334,7 @@ fn critical_points_computing(
+     u1crit[2] = u_surf1f;
+     u1crit[3] = u_surf1l;
+ 
+-    let a_cos = coeffs.fi2.cos();
++    let a_cos = occt_libm::cos(coeffs.fi2);
+     let bsb = coeffs.b.abs();
+     if (coeffs.c - bsb <= a_cos) && (a_cos <= coeffs.c + bsb) {
+         let mut arg = (a_cos - coeffs.c) / coeffs.b;
+@@ -1349,8 +1349,8 @@ fn critical_points_computing(
+         u1crit[5] = arg.acos() + coeffs.fi1;
+     }
+ 
+-    let mut sf = (u_surf2f - coeffs.fi2).cos();
+-    let mut sl = (u_surf2l - coeffs.fi2).cos();
++    let mut sf = occt_libm::cos(u_surf2f - coeffs.fi2);
++    let mut sl = occt_libm::cos(u_surf2l - coeffs.fi2);
+     min_max(&mut sf, &mut sl);
+ 
+     let inf = precision::infinite();
+diff --git a/crates/occt-intss/src/intpatch/special_points.rs b/crates/occt-intss/src/intpatch/special_points.rs
+index c641913..8b48f9d 100644
+--- a/crates/occt-intss/src/intpatch/special_points.rs
++++ b/crates/occt-intss/src/intpatch/special_points.rs
+@@ -501,7 +501,7 @@ pub fn get_tangent_to_int_line_for_cone(semi_angle: f64, pln_normal: &XYZ, resul
+         }
+         return 0;
+     }
+-    let mut discr = pln_normal.z() / semi_angle.sin();
++    let mut discr = pln_normal.z() / occt_libm::sin(semi_angle);
+     discr = 1.0 - discr * discr;
+     if discr.abs() < null_tol {
+         result[0] = get_tangent(semi_angle, -b / a);
+@@ -534,7 +534,7 @@ pub fn add_singular_pole(
+         vquad = FRAC_PI_2.copysign(vquad);
+     } else if qtype == SurfaceType::Cone {
+         let co = q_surf.cone()?;
+-        vquad = -co.ref_radius() / co.semi_angle().sin();
++        vquad = -co.ref_radius() / occt_libm::sin(co.semi_angle());
+     } else {
+         return Err(Error::TypeMismatch("IntPatch_SpecialPoints::AddSingularPole(), Unsupported quadric with Pole"));
+     }
+diff --git a/crates/occt-intss/src/intpolyh/grid_eval.rs b/crates/occt-intss/src/intpolyh/grid_eval.rs
+index 283c6e5..424d5ec 100644
+--- a/crates/occt-intss/src/intpolyh/grid_eval.rs
++++ b/crates/occt-intss/src/intpolyh/grid_eval.rs
+@@ -542,7 +542,7 @@ pub fn curve_grid_geom(c: &HCurve, ps: &[f64]) -> Result<Vec<Pnt>> {
+             let (o, x, y) = (*hy.location(), hy.x_axis().direction().xyz(), hy.y_axis().direction().xyz());
+             let (ma, mi) = (hy.major_radius(), hy.minor_radius());
+             for &u in ps {
+-                let (ch, sh) = (u.cosh(), u.sinh());
++                let (ch, sh) = (occt_libm::cosh(u), occt_libm::sinh(u));
+                 out.push(Pnt::new(
+                     o.x() + ma * ch * x.x + mi * sh * y.x,
+                     o.y() + ma * ch * x.y + mi * sh * y.y,
+diff --git a/crates/occt-intss/src/intsurf/quadric.rs b/crates/occt-intss/src/intsurf/quadric.rs
+index fdb1c90..57eb96b 100644
+--- a/crates/occt-intss/src/intsurf/quadric.rs
++++ b/crates/occt-intss/src/intsurf/quadric.rs
+@@ -125,7 +125,7 @@ impl Quadric {
+         self.lin.set_position(*self.ax3.axis());
+         self.prm1 = c.ref_radius();
+         self.prm2 = c.semi_angle();
+-        self.prm3 = self.prm2.cos();
++        self.prm3 = occt_libm::cos(self.prm2);
+         self.prm4 = 0.0;
+     }
+     pub fn set_torus(&mut self, t: &Torus) {
+diff --git a/crates/occt-intss/src/intwalk/pwalking.rs b/crates/occt-intss/src/intwalk/pwalking.rs
+index c314b4b..de5415b 100644
+--- a/crates/occt-intss/src/intwalk/pwalking.rs
++++ b/crates/occt-intss/src/intwalk/pwalking.rs
+@@ -53,7 +53,7 @@ pub(crate) fn smin(a: f64, b: f64) -> f64 {
+ 
+ /// cos(M_PI / 9.0), a static of IntWalk_PWalking.cxx (folded by the compiler; the same bits as glibc's cos).
+ fn cos_ref_2d() -> f64 {
+-    (PI / 9.0).cos()
++    occt_libm::cos(PI / 9.0)
+ }
+ const ANG_REF_2D: f64 = PI / 2.0;
+ const D_COEFF: f64 = 7.0;
+diff --git a/crates/occt-inttools/Cargo.toml b/crates/occt-inttools/Cargo.toml
+index 2002ced..ecbef44 100644
+--- a/crates/occt-inttools/Cargo.toml
++++ b/crates/occt-inttools/Cargo.toml
+@@ -6,6 +6,7 @@ license.workspace = true
+ publish.workspace = true
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-inttools/src/tools.rs b/crates/occt-inttools/src/tools.rs
+index c794667..b49f043 100644
+--- a/crates/occt-inttools/src/tools.rs
++++ b/crates/occt-inttools/src/tools.rs
+@@ -399,7 +399,7 @@ impl Tools {
+                 angle
+             };
+             let a1 = tol1 * (std::f64::consts::FRAC_PI_2 - an_angle).tan();
+-            let a2 = tol2 / an_angle.sin();
++            let a2 = tol2 / occt_libm::sin(an_angle);
+             a1 + a2
+         }
+     }
+diff --git a/crates/occt-libm/Cargo.toml b/crates/occt-libm/Cargo.toml
+new file mode 100644
+index 0000000..b50dfbb
+--- /dev/null
++++ b/crates/occt-libm/Cargo.toml
+@@ -0,0 +1,7 @@
++[package]
++name = "occt-libm"
++description = "sin, cos, sincos, sinh, cosh and tanh that give the same bits on every machine"
++version.workspace = true
++edition.workspace = true
++license.workspace = true
++publish.workspace = true
+diff --git a/crates/occt-libm/src/hyperbolic.rs b/crates/occt-libm/src/hyperbolic.rs
+new file mode 100644
+index 0000000..c13923a
+--- /dev/null
++++ b/crates/occt-libm/src/hyperbolic.rs
+@@ -0,0 +1,150 @@
++//! `s_expm1.c`, `e_sinh.c`, `e_cosh.c` and `s_tanh.c`.
++
++const LN2_HI: f64 = f64::from_bits(0x3fe6_2e42_fee0_0000);
++const LN2_LO: f64 = f64::from_bits(0x3dea_39ef_3579_3c76);
++const INV_LN2: f64 = f64::from_bits(0x3ff7_1547_652b_82fe);
++const Q1: f64 = f64::from_bits(0xbfa1_1111_1111_10f4);
++const Q2: f64 = f64::from_bits(0x3f5a_01a0_19fe_5585);
++const Q3: f64 = f64::from_bits(0xbf14_ce19_9eaa_dbb7);
++const Q4: f64 = f64::from_bits(0x3ed0_cfca_86e6_5239);
++const Q5: f64 = f64::from_bits(0xbe8a_fdb7_6e09_c32d);
++/// ln of the largest `f64`, and the largest x of which sinh and cosh are finite.
++const LN_MAX: f64 = f64::from_bits(0x4086_2e42_fefa_39ef);
++const HYPERBOLIC_MAX: f64 = f64::from_bits(0x4086_33ce_8fb9_f87d);
++
++fn high(x: f64) -> u32 {
++    (x.to_bits() >> 32) as u32 & 0x7fff_ffff
++}
++
++/// Adds k to the exponent of y.
++fn scale(y: f64, k: i32) -> f64 {
++    f64::from_bits(y.to_bits().wrapping_add((k as i64 as u64) << 52))
++}
++
++/// e^x - 1, precise near 0.
++pub fn expm1(x: f64) -> f64 {
++    let hx = high(x);
++    let negative = x.is_sign_negative();
++    if hx >= 0x4043_687a {
++        if x.is_nan() {
++            return x + x;
++        }
++        if x > LN_MAX {
++            return f64::INFINITY;
++        }
++        if negative {
++            return -1.0;
++        }
++    }
++    let (x, c, k) = if hx > 0x3fd6_2e42 {
++        let (hi, lo, k) = if hx < 0x3ff0_a2b2 {
++            if negative { (x + LN2_HI, -LN2_LO, -1) } else { (x - LN2_HI, LN2_LO, 1) }
++        } else {
++            let k = (INV_LN2 * x + if negative { -0.5 } else { 0.5 }) as i32;
++            let t = f64::from(k);
++            (x - t * LN2_HI, t * LN2_LO, k)
++        };
++        let r = hi - lo;
++        (r, (hi - r) - lo, k)
++    } else if hx < 0x3c90_0000 {
++        return x;
++    } else {
++        (x, 0.0, 0)
++    };
++    let hfx = 0.5 * x;
++    let hxs = x * hfx;
++    let h2 = hxs * hxs;
++    let h4 = h2 * h2;
++    let r1 = (1.0 + hxs * Q1) + h2 * (Q2 + hxs * Q3) + h4 * (Q4 + hxs * Q5);
++    let t = 3.0 - r1 * hfx;
++    let e = hxs * ((r1 - t) / (6.0 - x * t));
++    if k == 0 {
++        return x - (x * e - hxs);
++    }
++    let e = (x * (e - c) - c) - hxs;
++    match k {
++        -1 => 0.5 * (x - e) - 0.5,
++        1 if x < -0.25 => -2.0 * (e - (x + 0.5)),
++        1 => 1.0 + 2.0 * (x - e),
++        _ if k <= -2 || k > 56 => scale(1.0 - (e - x), k) - 1.0,
++        _ if k < 20 => scale((1.0 - f64::from_bits(((0x3ff - k as i64) as u64) << 52)) - (e - x), k),
++        _ => scale((x - (e + f64::from_bits(((0x3ff - k as i64) as u64) << 52))) + 1.0, k),
++    }
++}
++
++/// The hyperbolic sine.
++pub fn sinh(x: f64) -> f64 {
++    let a = x.abs();
++    let ix = high(x);
++    if ix >= 0x7ff0_0000 {
++        return x + x;
++    }
++    let h = 0.5_f64.copysign(x);
++    if ix < 0x4036_0000 {
++        if ix < 0x3e30_0000 {
++            return x;
++        }
++        let t = expm1(a);
++        if ix < 0x3ff0_0000 {
++            return h * (2.0 * t - t * t / (t + 1.0));
++        }
++        return h * (t + t / (t + 1.0));
++    }
++    large(a, ix, h, x * f64::MAX)
++}
++
++/// The hyperbolic cosine.
++pub fn cosh(x: f64) -> f64 {
++    let a = x.abs();
++    let ix = high(x);
++    if ix < 0x4036_0000 {
++        if ix < 0x3fd6_2e43 {
++            if ix < 0x3c80_0000 {
++                return 1.0;
++            }
++            let t = expm1(a);
++            let w = 1.0 + t;
++            return 1.0 + (t * t) / (w + w);
++        }
++        let t = a.exp();
++        return 0.5 * t + 0.5 / t;
++    }
++    if ix >= 0x7ff0_0000 {
++        return x * x;
++    }
++    large(a, ix, 0.5, f64::INFINITY)
++}
++
++/// h e^a for a of at least 22, without overflowing before the result does.
++fn large(a: f64, ix: u32, h: f64, overflow: f64) -> f64 {
++    if ix < 0x4086_2e42 {
++        return h * a.exp();
++    }
++    if a <= HYPERBOLIC_MAX {
++        let w = (0.5 * a).exp();
++        return (h * w) * w;
++    }
++    overflow
++}
++
++/// The hyperbolic tangent.
++pub fn tanh(x: f64) -> f64 {
++    let ix = high(x);
++    if ix >= 0x7ff0_0000 {
++        return if x.is_sign_negative() { 1.0 / x - 1.0 } else { 1.0 / x + 1.0 };
++    }
++    let z = if ix < 0x4036_0000 {
++        if ix < 0x3c80_0000 {
++            return x;
++        }
++        if ix >= 0x3ff0_0000 {
++            1.0 - 2.0 / (expm1(2.0 * x.abs()) + 2.0)
++        } else {
++            let t = expm1(-2.0 * x.abs());
++            -t / (t + 2.0)
++        }
++    } else {
++        1.0
++    };
++    if x.is_sign_negative() { -z } else { z }
++}
+diff --git a/crates/occt-libm/src/lib.rs b/crates/occt-libm/src/lib.rs
+new file mode 100644
+index 0000000..f8af1c4
+--- /dev/null
++++ b/crates/occt-libm/src/lib.rs
+@@ -0,0 +1,13 @@
++//! sin, cos, sincos, sinh, cosh and tanh in Rust, so that a result does not depend on the machine's maths library.
++//!
++//! glibc picks its code by processor and version, and the variants differ in the last bit. These functions follow the
++//! variants OCCT's reference values were made with: `sin` and `cos` round once per multiply-add (FMA), the others twice.
++//! The algorithms are those of glibc (LGPL-2.1-or-later): `s_sin.c`, `branred.c`, `s_expm1.c`, `e_sinh.c`, `e_cosh.c`
++//! and `s_tanh.c`.
++
++mod hyperbolic;
++mod tables;
++mod trig;
++
++pub use hyperbolic::{cosh, expm1, sinh, tanh};
++pub use trig::{cos, sin, sin_cos};
+diff --git a/crates/occt-libm/src/tables.rs b/crates/occt-libm/src/tables.rs
+new file mode 100644
+index 0000000..c5aad12
+--- /dev/null
++++ b/crates/occt-libm/src/tables.rs
+@@ -0,0 +1,138 @@
++//! Tables of glibc's `sincostab.c` and `branred.c`, as the bits of each `f64`.
++
++/// For every k: sin(k/128) as high and low part, then cos(k/128) as high and low part.
++pub(crate) static SINCOS: [u64; 440] = [
++    0x0000000000000000, 0x0000000000000000, 0x3ff0000000000000, 0x0000000000000000,
++    0x3f7fffeaaaaeeeef, 0xbc1e45e2ec67b77c, 0x3fefffc000155552, 0x3c8f4a01a0196dae,
++    0x3f8fffaaaaeeeed5, 0xbc02ab639a9f0777, 0x3fefff000155549f, 0x3c828a28a03a5ef3,
++    0x3f97ff7001033255, 0x3bfefe2b51527336, 0x3feffdc006bff7e6, 0x3c8ae6dae86977bd,
++    0x3f9ffeaaaeeee86f, 0xbc3cd406fb224ae2, 0x3feffc00155527d3, 0xbc83b54492d89b5b,
++    0x3fa3feb2b12d45d5, 0x3c34ec54203d1c11, 0x3feff9c03414a7ba, 0x3c6991f4be6c59bf,
++    0x3fa7fdc01032fba9, 0xbc4599bdf46e997a, 0x3feff7006bfdf99f, 0xbc78b3b560648d5f,
++    0x3fabfc6d78586dac, 0x3c18e4fd03dbf236, 0x3feff3c0c8103a31, 0x3c74856dbddc0e66,
++    0x3faffaaaeeed4edb, 0xbc42d16d32684b69, 0x3feff0015549f4d3, 0x3c8328387b99426f,
++    0x3fb1fc343d808bef, 0xbc5f3d32e6f3be4f, 0x3fefebc222a8ef9f, 0x3c57934934f54c77,
++    0x3fb3facb12d1755b, 0xbc5921915299468c, 0x3fefe7034129ef6f, 0xbc6cbf4337c96f97,
++    0x3fb5f911fd10b737, 0xbc50184f02be9102, 0x3fefe1c4c3c873eb, 0xbc35a9c9057c4a02,
++    0x3fb7f701032550e4, 0x3c3afc2d1800501a, 0x3fefdc06bf7e6b9b, 0x3c831902b535f8db,
++    0x3fb9f4902d55d1f9, 0x3c52696d7eac1dc1, 0x3fefd5c94b43e000, 0xbc62e768cb4f92f9,
++    0x3fbbf1b78568391d, 0x3c5e91841dea4cc8, 0x3fefcf0c800e99b1, 0x3c6ea3d786d186ac,
++    0x3fbdee6f16c1cce6, 0xbc450f8e2fb71673, 0x3fefc7d078d1bc88, 0x3c8075d2447db685,
++    0x3fbfeaaeee86ee36, 0xbc4afcb2bcc6f03b, 0x3fefc015527d5bd3, 0x3c8b68f35094efb8,
++    0x3fc0f3378ddd71d1, 0x3c6d8468724f0f9e, 0x3fefb7db2bfe0695, 0x3c821dadf4f65ab1,
++    0x3fc1f0d3d7afceaf, 0xbc66ef95099769a5, 0x3fefaf22263c4bd3, 0xbc552ace133a2769,
++    0x3fc2ee285e4ab88f, 0xbc6e4d0f05dee058, 0x3fefa5ea641c36f2, 0x3c404da6ed17cc7c,
++    0x3fc3eb312c5d66cb, 0x3c647d666b66cb91, 0x3fef9c340a7cc428, 0x3c8c5b6b063b7462,
++    0x3fc4e7ea4dc5f27b, 0x3c5949db2ac072fc, 0x3fef91ff40374d01, 0xbc67d03f4d3a9e4c,
++    0x3fc5e44fcfa126f3, 0xbc66f443063f89b6, 0x3fef874c2e1eecf6, 0xbc8c6514e1332b16,
++    0x3fc6e05dc05a4d4c, 0xbbd32c5c8b81c940, 0x3fef7c1afeffde24, 0xbc78f55bc47540b1,
++    0x3fc7dc102fbaf2b5, 0x3c45ab50e23c97c3, 0x3fef706bdf9ece1c, 0xbc8698c80c36dcb4,
++    0x3fc8d7632efaa944, 0xbc620fa262cbb953, 0x3fef643efeb82acd, 0x3c76b00ac1fe28ac,
++    0x3fc9d252d0cec312, 0x3c59c43d80b1137d, 0x3fef57948cff6797, 0x3c6e3a0d3e03b1d5,
++    0x3fcaccdb297a0765, 0xbc59883b57d6cdeb, 0x3fef4a6cbd1e3a79, 0x3c813df0edaebb57,
++    0x3fcbc6f84edc6199, 0x3c69c1a56a7b0cab, 0x3fef3cc7c3b3d16e, 0xbc621a3ad28a3494,
++    0x3fccc0a6588289a3, 0xbc6868d09bc87c6b, 0x3fef2ea5d753ffed, 0x3c8cc4215f56d583,
++    0x3fcdb9e15fb5a5d0, 0xbc632e20d6cc6fc2, 0x3fef20073086649f, 0x3c7b940416c1984b,
++    0x3fceb2a57f8ae5a3, 0xbc60be06af572ceb, 0x3fef10ec09c5873b, 0x3c8d9072762c1283,
++    0x3fcfaaeed4f31577, 0xbc615d88508e32b8, 0x3fef01549f7deea1, 0x3c8d3c1e99e5cafd,
++    0x3fd0515cbf65155c, 0xbc79b8c29dfd8ec8, 0x3feef141300d2f26, 0xbc82aa1b08ded372,
++    0x3fd0cd00cef36436, 0xbc79fb0a0c93e2b5, 0x3feee0b1fbc0f11c, 0xbc4bfd2380bbc3b1,
++    0x3fd14861aa94ddeb, 0xbc6be881b5b615a4, 0x3feecfa744d5efa1, 0xbc556d0a4af541d0,
++    0x3fd1c37d64c6b876, 0x3c746076fe0dcff5, 0x3feebe214f76efa8, 0xbc802f9f12ba543e,
++    0x3fd23e52111aaf36, 0xbc74f080334eff18, 0x3feeac2061bbaf4f, 0x3c62c1d53e94658d,
++    0x3fd2b8ddc43eb49f, 0x3c61553899f2d807, 0x3fee99a4c3a7cd83, 0xbc82264b1bc53ce8,
++    0x3fd3331e94049f87, 0x3c7e0cb6b40c302c, 0x3fee86aebf29a9ed, 0x3c89397afdbb58a7,
++    0x3fd3ad129769d3d8, 0x3c003d5504878398, 0x3fee733ea0193d40, 0xbc86428b3546ce13,
++    0x3fd426b7e69ee697, 0xbc7f09c75705c59f, 0x3fee5f54b436e9d0, 0x3c87eb0fd02fc8bc,
++    0x3fd4a00c9b0f3d20, 0x3c7823ba6bb08ead, 0x3fee4af14b2a449c, 0xbc868ca02e8a6833,
++    0x3fd5190ecf68a77a, 0x3c7b357155eef0f3, 0x3fee3614b680d6a5, 0xbc727793aa015237,
++    0x3fd591bc9fa2f597, 0x3c67c74bac3fe0cb, 0x3fee20bf49acd6c1, 0xbc5660aec7ef636c,
++    0x3fd60a1429078775, 0x3c5b1fd80ba89133, 0x3fee0af15a03dbce, 0x3c5fe8e702771ae6,
++    0x3fd682138a38d7f7, 0xbc7d889202444aad, 0x3fedf4ab3ebd875e, 0xbc8e2d8a7e6736c4,
++    0x3fd6f9b8e33a0255, 0x3c742bc14ee9da0d, 0x3feddded50f228d6, 0xbc6e80c8d42ba2bf,
++    0x3fd7710255764214, 0xbc66ead7314bb6ce, 0x3fedc6b7eb995912, 0x3c54b364776dcd35,
++    0x3fd7e7ee03c86d4e, 0xbc7b63bcdabf5af2, 0x3fedaf0b6b888e83, 0x3c8a249e2b5e5cea,
++    0x3fd85e7a12826949, 0x3c78a40e9b5face0, 0x3fed96e82f71a9dc, 0x3c8ff61bd5d2039d,
++    0x3fd8d4a4a774992f, 0x3c744a02ea766326, 0x3fed7e4e97e17b4a, 0xbc63b770352bed94,
++    0x3fd94a6be9f546c5, 0xbc769ce13e683f58, 0x3fed653f073e4040, 0xbc876236434bec37,
++    0x3fd9bfce02e80510, 0x3c709e39a320b0a4, 0x3fed4bb9e1c619e0, 0x3c8f34bb77858f61,
++    0x3fda34c91cc50cca, 0xbc5a310e3b50cecd, 0x3fed31bf8d8d7c06, 0x3c7e60dd3089cbdd,
++    0x3fdaa95b63a09277, 0xbc66293eb13c0381, 0x3fed1750727d94f0, 0x3c80d52b1ec1a48e,
++    0x3fdb1d8305321617, 0xbc7ae242cb99f519, 0x3fecfc6cfa52ad9f, 0x3c88b5b5508f2a0d,
++    0x3fdb913e30dbac43, 0xbc7e38ad2f6c3ff1, 0x3fece115909a82e5, 0x3c81f139bb31109a,
++    0x3fdc048b17b140a3, 0x3c619fe6757e9fa7, 0x3fecc54aa2b2972e, 0x3c64ee162ba83a98,
++    0x3fdc7767ec7fd19e, 0xbc5eb14d1a3d5826, 0x3feca90c9fc67d0b, 0xbc646a81485e3462,
++    0x3fdce9d2e3d4a51f, 0xbc62fc8a12dae298, 0x3fec8c5bf8ce1a84, 0x3c7ab3d1a1590123,
++    0x3fdd5bca34047661, 0x3c728a44a75fc29c, 0x3fec6f39208be53b, 0xbc8741dbfbaadb42,
++    0x3fddcd4c15329c9a, 0x3c70d4c6e171fd9a, 0x3fec51a48b8b175e, 0xbc61bbb43b9aa880,
++    0x3fde3e56c1582a69, 0xbc50a4821099f88f, 0x3fec339eb01ddd81, 0xbc8caaf5ee82c5c0,
++    0x3fdeaee8744b05f0, 0xbc5789b43c9b027d, 0x3fec1528065b7d50, 0xbc8892111312e828,
++    0x3fdf1eff6bc4f97b, 0x3c717212f8a7525c, 0x3febf641081e7536, 0x3c8b7bd71628a9a1,
++    0x3fdf8e99e76abc97, 0x3c59d950af2d00a3, 0x3febd6ea310294f5, 0x3c731bbcc88c109d,
++    0x3fdffdb628d2f57a, 0x3c6f4a992e905b6a, 0x3febb723fe630f32, 0x3c772bd2452d0a39,
++    0x3fe0362939c69955, 0xbc82d8cd78397b01, 0x3feb96eeef58840e, 0x3c545a3cc78fade0,
++    0x3fe06d3686946e5b, 0x3c83f5ae4538ff1b, 0x3feb764b84b704c2, 0xbc8f5848c21b389b,
++    0x3fe0a4021e9e1001, 0xbc86f643a13914f6, 0x3feb553a410c104e, 0x3c58ff7947027a16,
++    0x3fe0da8b26b5672e, 0xbc8a58def0bee909, 0x3feb33bba89c8948, 0x3c8ea6a51d1f6ca9,
++    0x3fe110d0c4b69c3b, 0x3c8d918998809981, 0x3feb11d04162a4c6, 0x3c71dd561efbc0c2,
++    0x3fe146d21f8b7f82, 0x3c7bf9535e2739a8, 0x3feaef78930bd275, 0xbc7f836279746f94,
++    0x3fe17c8e5f2eedb0, 0x3c635e57102e2488, 0x3feaccb526f69de5, 0x3c88fb6a8dd6b6cc,
++    0x3fe1b204acb02fdd, 0xbc5f190c70cbb5ff, 0x3feaa98688308913, 0xbc0b83d607cd5070,
++    0x3fe1e7343236574c, 0x3c722a3fa4f41d5a, 0x3fea85ed4373e02d, 0x3c69be06385ec792,
++    0x3fe21c1c1b0394cf, 0x3c5e5b324b23aa31, 0x3fea61e9e72586af, 0x3c858330e2fd453f,
++    0x3fe250bb93788bbb, 0x3c7ea3d02457bcce, 0x3fea3d7d0352bdcf, 0xbc868dbaeca19669,
++    0x3fe28511c917a067, 0xbc801df1d9a16b70, 0x3fea18a729aee445, 0x3c395e25736c0358,
++    0x3fe2b91dea88421e, 0xbc8fa371db216ab0, 0x3fe9f368ed912f85, 0xbc81d200c5791606,
++    0x3fe2ecdf279a3082, 0x3c8d3557e0e7e37e, 0x3fe9cdc2e3f25e5c, 0x3c83f99112993f62,
++    0x3fe32054b148bc4f, 0x3c8f6b42095a135b, 0x3fe9a7b5a36a6514, 0x3c8722cfcc9fa7a9,
++    0x3fe3537db9be0367, 0x3c6b327e7af040f0, 0x3fe98141c42e1310, 0x3c8d1ff80488f08d,
++    0x3fe386597456282b, 0xbc710fada93b07a8, 0x3fe95a67e00cb1fd, 0xbc80befda21f862d,
++    0x3fe3b8e715a2840a, 0xbc797653a7d2f07b, 0x3fe93328926d9e92, 0xbc8bb77003600cda,
++    0x3fe3eb25d36cd53a, 0xbc5be570e1570fc0, 0x3fe90b84784ddaf7, 0xbc70feb10ab93b87,
++    0x3fe41d14e4ba6790, 0x3c84608fd287ecf5, 0x3fe8e37c303d9ad1, 0xbc6463a4b53d4bf8,
++    0x3fe44eb381cf386b, 0xbc83ed6c1e6a5505, 0x3fe8bb105a5dc900, 0x3c8863e03e9474c1,
++    0x3fe48000e431159f, 0xbc8b194a7463ed10, 0x3fe89241985d871f, 0x3c8c48d9c413ed84,
++    0x3fe4b0fc46aab761, 0x3c20da05738cc59a, 0x3fe869108d77a6c6, 0x3c7338ffe2bfe9dd,
++    0x3fe4e1a4e54ed51b, 0xbc8a492f89b7c76a, 0x3fe83f7dde701ca0, 0xbc4152cf609bc6e8,
++    0x3fe511f9fd7b351c, 0xbc85c0e861c48831, 0x3fe8158a31916d5d, 0xbc6de8b90b8228de,
++    0x3fe541facddbb724, 0x3c7232c28520d391, 0x3fe7eb362eaa1488, 0x3c5a1d65a4a5959f,
++    0x3fe571a6966d59b3, 0x3c5c843b4d0fb198, 0x3fe7c0827f09e54f, 0xbc6c73d6d72aee68,
++    0x3fe5a0fc98813a12, 0xbc8d82e2b7d4227b, 0x3fe7956fcd7f6543, 0xbc8ab276e9d45ae4,
++    0x3fe5cffc16bf8f0d, 0x3c896cb370eb578a, 0x3fe769fec655211f, 0xbc6827d5cf8c68c5,
++    0x3fe5fea4552a9e57, 0x3c80b6cef7ee20b7, 0x3fe73e30174efba1, 0xbc65d3ae3d94ad5f,
++    0x3fe62cf49921ac79, 0xbc8edd9855b6241a, 0x3fe712046fa77678, 0x3c8425b0a5029c81,
++    0x3fe65aec2963e755, 0x3c8126f96b71053c, 0x3fe6e57c800cf55e, 0x3c860286dedbd0a6,
++    0x3fe6888a4e134b2f, 0xbc86b7d37644d5e6, 0x3fe6b898fa9efb5d, 0x3c715ac786ccf4b2,
++    0x3fe6b5ce50b7821a, 0xbc65d5158f702e0f, 0x3fe68b5a92eb6253, 0xbc89a91ad985f89c,
++    0x3fe6e2b77c40bde1, 0xbc70e729857fad53, 0x3fe65dc1fdeb8cba, 0xbc597c1b47337c77,
++    0x3fe70f451d0a8c40, 0x3c697ede3885770d, 0x3fe62fcff20191c7, 0x3c6d9143895756ef,
++    0x3fe73b7680dea578, 0xbc72248306dc12a2, 0x3fe6018526f563df, 0x3c846ca5e0e432d0,
++    0x3fe7674af6f7b524, 0x3c7e9d3f94ac84a8, 0x3fe5d2e255f1f17a, 0x3c80314104c8892b,
++    0x3fe792c1d0041d52, 0xbc8abf05eeb354eb, 0x3fe5a3e839824077, 0x3c8428aa2759be62,
++    0x3fe7bdda5e28b3c2, 0x3c4ad1197ccd0393, 0x3fe574978d8e83f2, 0x3c8f4714af282d23,
++    0x3fe7e893f5037959, 0x3c80eefbaa650c4c, 0x3fe544f10f592ca5, 0xbc8e7ae8e6c7a62f,
++    0x3fe812ede9ae4ba4, 0xbc87830adf402dda, 0x3fe514f57d7bf3da, 0x3c747a108073c259,
++];
++
++/// 2/pi in digits of 24 bits.
++pub(crate) static TWO_OVER_PI: [u64; 75] = [
++    0x41645f3060000000, 0x415b939100000000, 0x413529fc00000000, 0x4143abe880000000,
++    0x416ea69ba0000000, 0x41681b6c40000000, 0x4162b32780000000, 0x4150e41040000000,
++    0x416fca2c60000000, 0x41657bd760000000, 0x4168ac36e0000000, 0x4142371d00000000,
++    0x4150937480000000, 0x416c00c920000000, 0x4147750480000000, 0x416a324380000000,
++    0x416fc3bd60000000, 0x413cb12900000000, 0x4164e7dd00000000, 0x416046bea0000000,
++    0x41475da200000000, 0x41609d3380000000, 0x415c09ad00000000, 0x4157df9040000000,
++    0x414cc8eb00000000, 0x414cc1a980000000, 0x414cfa4e00000000, 0x41608bf160000000,
++    0x4167bf2500000000, 0x414d8ffc00000000, 0x4162fffbc0000000, 0x4116603c00000000,
++    0x416de5e220000000, 0x41616b4140000000, 0x415b47db40000000, 0x414b3f6780000000,
++    0x4143e58480000000, 0x4166e9e8c0000000, 0x414fb34f00000000, 0x4157fa8b40000000,
++    0x415d49ee80000000, 0x4168fd7ca0000000, 0x416e2f67a0000000, 0x411ce7dc00000000,
++    0x41614a5240000000, 0x416d4d7f60000000, 0x4157ec47c0000000, 0x4161aba100000000,
++    0x415580cc00000000, 0x4151bf1ec0000000, 0x415aeafc00000000, 0x4169f78400000000,
++    0x41635e86c0000000, 0x413da9e300000000, 0x41622c2bc0000000, 0x416cc36100000000,
++    0x4159666140000000, 0x4157c52800000000, 0x415a102340000000, 0x416ffb1000000000,
++    0x41535cc9c0000000, 0x4148830300000000, 0x413556ca00000000, 0x415cea3240000000,
++    0x4158389ec0000000, 0x4168118d60000000, 0x4151f10640000000, 0x41686cf9a0000000,
++    0x416b9d0120000000, 0x414541ac80000000, 0x41688ed160000000, 0x4162c394c0000000,
++    0x416bb5e880000000, 0x416a2ae320000000, 0x4114fa9400000000,
++];
+diff --git a/crates/occt-libm/src/trig.rs b/crates/occt-libm/src/trig.rs
+new file mode 100644
+index 0000000..7b5a591
+--- /dev/null
++++ b/crates/occt-libm/src/trig.rs
+@@ -0,0 +1,280 @@
++//! `s_sin.c`, `s_sincos.c` and `branred.c`.
++
++use crate::tables::{SINCOS, TWO_OVER_PI};
++
++/// How `a * b + c` is rounded.
++trait MulAdd {
++    fn mul_add(a: f64, b: f64, c: f64) -> f64;
++}
++
++/// Once, as the FMA instruction does.
++struct Fused;
++
++/// After the product and again after the sum.
++struct Split;
++
++impl MulAdd for Fused {
++    #[inline(always)]
++    fn mul_add(a: f64, b: f64, c: f64) -> f64 {
++        a.mul_add(b, c)
++    }
++}
++
++impl MulAdd for Split {
++    #[inline(always)]
++    fn mul_add(a: f64, b: f64, c: f64) -> f64 {
++        a * b + c
++    }
++}
++
++const S1: f64 = f64::from_bits(0xbfc5_5555_5555_5555);
++const S2: f64 = f64::from_bits(0x3f81_1111_1111_0ece);
++const S3: f64 = f64::from_bits(0xbf2a_01a0_19db_08b8);
++const S4: f64 = f64::from_bits(0x3ec7_1de2_7b9a_7ed9);
++const S5: f64 = f64::from_bits(0xbe5a_ddff_c2fc_df59);
++const SN3: f64 = f64::from_bits(0xbfc5_5555_5555_5515);
++const SN5: f64 = f64::from_bits(0x3f81_1110_e829_872f);
++const CS2: f64 = 0.5;
++const CS4: f64 = f64::from_bits(0xbfa5_5555_5555_5535);
++const CS6: f64 = f64::from_bits(0x3f56_c16b_edd9_e239);
++/// Adding this rounds to a multiple of 1/128 and leaves the multiple in the low bits.
++const BIG: f64 = f64::from_bits(0x42c8_0000_0000_0000);
++/// Adding this rounds to an integer.
++const TO_INT: f64 = f64::from_bits(0x4338_0000_0000_0000);
++const BIG1: f64 = f64::from_bits(0x4358_0000_0000_0000);
++/// 2/pi.
++const HP_INV: f64 = f64::from_bits(0x3fe4_5f30_6dc9_c883);
++/// pi/2 = HP0 + HP1, and pi/2 = MP1 + MP2 + PP3 + PP4 in shorter pieces.
++const HP0: f64 = f64::from_bits(0x3ff9_21fb_5444_2d18);
++const HP1: f64 = f64::from_bits(0x3c91_a626_3314_5c07);
++const MP1: f64 = f64::from_bits(0x3ff9_21fb_5800_0000);
++const MP2: f64 = f64::from_bits(0xbe4d_de97_3c00_0000);
++const PP3: f64 = f64::from_bits(0xbc8c_b3b3_9800_0000);
++const PP4: f64 = f64::from_bits(0xbacd_747f_23e3_2ed7);
++/// The second piece of pi/2 in `branred.c`, one bit longer than [`MP2`].
++const BRANRED_MP2: f64 = f64::from_bits(0xbe4d_de97_4000_0000);
++const SPLIT: f64 = 134_217_729.0;
++
++/// The upper half of `|x|`, by which the ranges are told apart.
++#[inline(always)]
++fn high(x: f64) -> u32 {
++    (x.to_bits() >> 32) as u32 & 0x7fff_ffff
++}
++
++/// (sin high, sin low, cos high, cos low) at the multiple of 1/128 held by `u`.
++#[inline(always)]
++fn table(u: f64) -> (f64, f64, f64, f64) {
++    let k = (u.to_bits() as u32 as usize) * 4;
++    let t = &SINCOS[k..k + 4];
++    (f64::from_bits(t[0]), f64::from_bits(t[1]), f64::from_bits(t[2]), f64::from_bits(t[3]))
++}
++
++/// cos(x + dx) for |x| < 0.86.
++#[inline(always)]
++fn do_cos<M: MulAdd>(x: f64, dx: f64) -> f64 {
++    let dx = if x < 0.0 { -dx } else { dx };
++    let u = BIG + x.abs();
++    let x = x.abs() - (u - BIG) + dx;
++    let xx = x * x;
++    let s = M::mul_add(x * xx, M::mul_add(xx, SN5, SN3), x);
++    let c = xx * M::mul_add(xx, M::mul_add(xx, CS6, CS4), CS2);
++    let (sn, ssn, cs, ccs) = table(u);
++    let cor = M::mul_add(-s, ssn, ccs);
++    let cor = M::mul_add(-cs, c, cor);
++    let cor = M::mul_add(-sn, s, cor);
++    cs + cor
++}
++
++/// sin(x + dx) for |x| < 0.86.
++#[inline(always)]
++fn do_sin<M: MulAdd>(x: f64, dx: f64) -> f64 {
++    if x.abs() < 0.126 {
++        let xx = x * x;
++        let p = M::mul_add(S5, xx, S4);
++        let p = M::mul_add(p, xx, S3);
++        let p = M::mul_add(p, xx, S2);
++        let p = M::mul_add(p, xx, S1);
++        return x + M::mul_add(M::mul_add(p, x, -(0.5 * dx)), xx, dx);
++    }
++    let dx = if x <= 0.0 { -dx } else { dx };
++    let u = BIG + x.abs();
++    let r = x.abs() - (u - BIG);
++    let xx = r * r;
++    let s = r + M::mul_add(r * xx, M::mul_add(xx, SN5, SN3), dx);
++    let c = M::mul_add(r, dx, xx * M::mul_add(xx, M::mul_add(xx, CS6, CS4), CS2));
++    let (sn, ssn, cs, ccs) = table(u);
++    let cor = M::mul_add(s, ccs, ssn);
++    let cor = M::mul_add(-sn, c, cor);
++    let cor = M::mul_add(cs, s, cor);
++    (sn + cor).copysign(x)
++}
++
++/// x = n pi/2 + a + da for |x| < 105414350; gives (n, a, da).
++#[inline(always)]
++fn reduce<M: MulAdd>(x: f64) -> (u32, f64, f64) {
++    let t = M::mul_add(x, HP_INV, TO_INT);
++    let xn = t - TO_INT;
++    let y = M::mul_add(-xn, MP2, M::mul_add(-xn, MP1, x));
++    let t2 = M::mul_add(-xn, PP3, y);
++    let da = M::mul_add(-xn, PP3, y - t2);
++    let a = M::mul_add(-xn, PP4, t2);
++    (t.to_bits() as u32 & 3, a, da + M::mul_add(-xn, PP4, t2 - a))
++}
++
++/// One half of [`reduce_large`]: 2/pi times a number of 26 bits, as an integer part and two fractions.
++fn times_two_over_pi(x: f64) -> (f64, f64, f64) {
++    let k = (((x.to_bits() >> 52) as i32 & 2047) - 450) / 24;
++    let k = k.max(0) as usize;
++    let mut scale = f64::from_bits(((1023 + 576 - k as u64 * 24) << 52) as u64);
++    let mut r = [0.0; 6];
++    for (i, r) in r.iter_mut().enumerate() {
++        *r = x * f64::from_bits(TWO_OVER_PI[k + i]) * scale;
++        scale *= f64::from_bits(0x3e70_0000_0000_0000);
++    }
++    let mut sum = 0.0;
++    for r in &mut r[..3] {
++        let s = (*r + TO_INT) - TO_INT;
++        sum += s;
++        *r -= s;
++    }
++    let mut t = r.iter().rev().fold(0.0, |t, r| t + r);
++    let bb = r[1..].iter().fold(r[0] - t, |b, r| b + r);
++    let s = (t + TO_INT) - TO_INT;
++    sum += s;
++    t -= s;
++    let b = t + bb;
++    let bb = (t - b) + bb;
++    sum -= (sum + BIG1) - BIG1;
++    (sum, b, bb)
++}
++
++/// `__branred`: x = n pi/2 + a + da for any finite x of at least 105414350.
++#[cold]
++fn reduce_large(x: f64) -> (u32, f64, f64) {
++    let x = x * f64::from_bits(0x1a70_0000_0000_0000);
++    let t = x * SPLIT;
++    let x1 = t - (t - x);
++    let (sum1, b1, bb1) = times_two_over_pi(x1);
++    let (sum2, b2, bb2) = times_two_over_pi(x - x1);
++    let mut sum = sum1 + sum2;
++    let mut b = b1 + b2;
++    let bb = if b1.abs() > b2.abs() { (b1 - b) + b2 } else { (b2 - b) + b1 };
++    if b > 0.5 {
++        b -= 1.0;
++        sum += 1.0;
++    } else if b < -0.5 {
++        b += 1.0;
++        sum -= 1.0;
++    }
++    let s = b + (bb + bb1 + bb2);
++    let t = ((b - s) + bb) + (bb1 + bb2);
++    let b = s * SPLIT;
++    let t1 = b - (b - s);
++    let t2 = s - t1;
++    let b = s * HP0;
++    let bb = (((t1 * MP1 - b) + t1 * BRANRED_MP2) + t2 * MP1) + (t2 * BRANRED_MP2 + s * HP1 + t * HP0);
++    let s = b + bb;
++    (sum as i32 as u32 & 3, s, (b - s) + bb)
++}
++
++/// sin(a + da + n pi/2).
++#[inline(always)]
++fn do_sincos<M: MulAdd>(a: f64, da: f64, n: u32) -> f64 {
++    let r = if n & 1 != 0 { do_cos::<M>(a, da) } else { do_sin::<M>(a, da) };
++    if n & 2 != 0 { -r } else { r }
++}
++
++#[inline(always)]
++fn reduce_any<M: MulAdd>(x: f64, k: u32) -> (u32, f64, f64) {
++    if k < 0x4199_21fb { reduce::<M>(x) } else { reduce_large(x) }
++}
++
++/// The sine alone, as `sin()` of the C library.
++pub fn sin(x: f64) -> f64 {
++    #[cfg(target_arch = "x86_64")]
++    if std::arch::is_x86_feature_detected!("fma") {
++        // SAFETY: the processor has the FMA instructions, as just checked.
++        return unsafe { sin_with_fma(x) };
++    }
++    sin_any(x)
++}
++
++/// [`sin_any`] compiled with FMA instructions: the same result, without a library call per multiply-add.
++#[cfg(target_arch = "x86_64")]
++#[target_feature(enable = "fma")]
++fn sin_with_fma(x: f64) -> f64 {
++    sin_any(x)
++}
++
++#[inline(always)]
++fn sin_any(x: f64) -> f64 {
++    let k = high(x);
++    if k < 0x3e50_0000 {
++        x
++    } else if k < 0x3feb_6000 {
++        do_sin::<Fused>(x, 0.0)
++    } else if k < 0x4003_68fd {
++        do_cos::<Fused>(HP0 - x.abs(), HP1).copysign(x)
++    } else if k < 0x7ff0_0000 {
++        let (n, a, da) = reduce_any::<Fused>(x, k);
++        do_sincos::<Fused>(a, da, n)
++    } else {
++        x / x
++    }
++}
++
++/// The cosine alone, as `cos()` of the C library.
++pub fn cos(x: f64) -> f64 {
++    #[cfg(target_arch = "x86_64")]
++    if std::arch::is_x86_feature_detected!("fma") {
++        // SAFETY: the processor has the FMA instructions, as just checked.
++        return unsafe { cos_with_fma(x) };
++    }
++    cos_any(x)
++}
++
++/// [`cos_any`] compiled with FMA instructions: the same result, without a library call per multiply-add.
++#[cfg(target_arch = "x86_64")]
++#[target_feature(enable = "fma")]
++fn cos_with_fma(x: f64) -> f64 {
++    cos_any(x)
++}
++
++#[inline(always)]
++fn cos_any(x: f64) -> f64 {
++    let k = high(x);
++    if k < 0x3e40_0000 {
++        1.0
++    } else if k < 0x3feb_6000 {
++        do_cos::<Fused>(x, 0.0)
++    } else if k < 0x4003_68fd {
++        let y = HP0 - x.abs();
++        let a = y + HP1;
++        do_sin::<Fused>(a, (y - a) + HP1)
++    } else if k < 0x7ff0_0000 {
++        let (n, a, da) = reduce_any::<Fused>(x, k);
++        do_sincos::<Fused>(a, da, n + 1)
++    } else {
++        x / x
++    }
++}
++
++/// Sine and cosine together, as `sincos()` of the C library. Not always equal to [`sin`] and [`cos`] to the last bit.
++pub fn sin_cos(x: f64) -> (f64, f64) {
++    let k = high(x);
++    if k < 0x3e40_0000 {
++        (x, 1.0)
++    } else if k < 0x3feb_6000 {
++        (do_sin::<Split>(x, 0.0), do_cos::<Split>(x, 0.0))
++    } else if k < 0x4003_68fd {
++        let y = HP0 - x.abs();
++        let a = y + HP1;
++        let da = (y - a) + HP1;
++        (do_cos::<Split>(a, da).copysign(x), do_sin::<Split>(a, da))
++    } else if k < 0x7ff0_0000 {
++        let (n, a, da) = reduce_any::<Split>(x, k);
++        (do_sincos::<Split>(a, da, n), do_sincos::<Split>(a, da, n + 1))
++    } else {
++        (x / x, x / x)
++    }
++}
+diff --git a/crates/occt-libm/tests/bits.rs b/crates/occt-libm/tests/bits.rs
+new file mode 100644
+index 0000000..87e2c21
+--- /dev/null
++++ b/crates/occt-libm/tests/bits.rs
+@@ -0,0 +1,56 @@
++//! The exact bits of every function, so that a processor, compiler or C library that changes one of them is noticed.
++//!
++//! The sums were checked against glibc 2.43: `sin` and `cos` against its FMA variants, the others against its variants
++//! without FMA (100 million arguments per function, no difference).
++
++/// Adds up the bits of f at 200,000 arguments spread evenly over [-range, range].
++fn sum(range: f64, f: impl Fn(f64) -> f64) -> u64 {
++    const N: i32 = 200_000;
++    (0..=N).fold(0, |h: u64, i| {
++        let x = range * (f64::from(2 * i - N) / f64::from(N));
++        h.rotate_left(5).wrapping_add(f(x).to_bits()).wrapping_mul(0x517c_c1b7_2722_0a95)
++    })
++}
++
++#[test]
++fn trigonometric() {
++    for (range, sin, cos, sin_of_pair, cos_of_pair) in TRIGONOMETRIC {
++        assert_eq!(sum(range, occt_libm::sin), sin, "sin up to {range}");
++        assert_eq!(sum(range, occt_libm::cos), cos, "cos up to {range}");
++        assert_eq!(sum(range, |x| occt_libm::sin_cos(x).0), sin_of_pair, "sin_cos().0 up to {range}");
++        assert_eq!(sum(range, |x| occt_libm::sin_cos(x).1), cos_of_pair, "sin_cos().1 up to {range}");
++    }
++}
++
++/// cosh only as far as it does not use the exponential function of the system.
++#[test]
++fn hyperbolic() {
++    assert_eq!(sum(21.0, occt_libm::sinh), SINH);
++    assert_eq!(sum(0.34, occt_libm::cosh), COSH);
++    assert_eq!(sum(30.0, occt_libm::tanh), TANH);
++}
++
++#[test]
++fn special_values() {
++    for f in [occt_libm::sin, occt_libm::cos, |x| occt_libm::sin_cos(x).0, |x| occt_libm::sin_cos(x).1] {
++        assert!(f(f64::INFINITY).is_nan() && f(f64::NEG_INFINITY).is_nan() && f(f64::NAN).is_nan());
++    }
++    assert_eq!(occt_libm::sin(-0.0).to_bits(), (-0.0_f64).to_bits());
++    assert_eq!(occt_libm::cos(0.0), 1.0);
++    assert_eq!(occt_libm::sin_cos(0.0), (0.0, 1.0));
++    assert_eq!(occt_libm::sinh(f64::NEG_INFINITY), f64::NEG_INFINITY);
++    assert_eq!(occt_libm::cosh(f64::NEG_INFINITY), f64::INFINITY);
++    assert_eq!(occt_libm::sinh(-711.0), f64::NEG_INFINITY);
++    assert_eq!(occt_libm::tanh(-40.0), -1.0);
++    assert_eq!(occt_libm::expm1(f64::NEG_INFINITY), -1.0);
++}
++
++const TRIGONOMETRIC: [(f64, u64, u64, u64, u64); 4] = [
++    (0.9, 0xa0be04488b29eb5a, 0xa85bdc42782ad563, 0x3d2f0d4030b56e07, 0x75cdae0d032cb3ae),
++    (7.0, 0xbb856cbc5fdbbbc7, 0x2776e396bc850215, 0x084c53ddcb3ddd4e, 0x6c34ed8273c4b6dd),
++    (1e4, 0x5b7a66283748f2e8, 0x288e54dcd09876ea, 0x1f3f60f6be69bf8c, 0xf6dcd96b89b51efe),
++    (1e15, 0xe1926422090d2148, 0xc9750b16681fbed4, 0x416341d903ed5391, 0x4a6e157b0fc6e888),
++];
++const SINH: u64 = 0x3605fd8d2d6950ee;
++const COSH: u64 = 0x514548c7acf7fd28;
++const TANH: u64 = 0x21dff70b24285827;
+diff --git a/crates/occt-math/Cargo.toml b/crates/occt-math/Cargo.toml
+index cbe6426..31df173 100644
+--- a/crates/occt-math/Cargo.toml
++++ b/crates/occt-math/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 TKMath/math: vectors, matrices, linear algebra, root finding, minimisation, Gauss/Kronrod integration"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ 
+ [dev-dependencies]
+ occt-testkit = { path = "../occt-testkit" }
+diff --git a/crates/occt-math/src/poly.rs b/crates/occt-math/src/poly.rs
+index d556435..8507aac 100644
+--- a/crates/occt-math/src/poly.rs
++++ b/crates/occt-math/src/poly.rs
+@@ -142,10 +142,10 @@ fn cubic_three_real(beta: f64, gamma: f64, del: f64, p: f64, q: f64, discr: f64,
+         let sb = if beta >= 0.0 { 1.0 } else { -1.0 };
+         let omega = (0.5 * q / (-discr).sqrt()).atan();
+         let sp3 = (-p / 3.0).sqrt();
+-        let y1 = -2.0 * sb * sp3 * (std::f64::consts::PI / 6.0 - sb * omega / 3.0).cos();
++        let y1 = -2.0 * sb * sp3 * occt_libm::cos(std::f64::consts::PI / 6.0 - sb * omega / 3.0);
+         r[0] = -beta / 3.0 + y1;
+         if beta * q <= 0.0 {
+-            r[1] = -beta / 3.0 + 2.0 * sp3 * (omega / 3.0).sin();
++            r[1] = -beta / 3.0 + 2.0 * sp3 * occt_libm::sin(omega / 3.0);
+         } else {
+             let dbg = del - beta * gamma;
+             let sdbg = if dbg >= 0.0 { 1.0 } else { -1.0 };
+diff --git a/crates/occt-math/src/trig.rs b/crates/occt-math/src/trig.rs
+index 5675a5c..fec3c16 100644
+--- a/crates/occt-math/src/trig.rs
++++ b/crates/occt-math/src/trig.rs
+@@ -30,7 +30,7 @@ impl TrigonometricEquationFunction {
+ impl Function for TrigonometricEquationFunction {
+     #[inline]
+     fn value(&mut self, x: f64, f: &mut f64) -> bool {
+-        let (cn, sn) = (x.cos(), x.sin());
++        let (sn, cn) = occt_libm::sin_cos(x);
+         *f = cn * (self.aa * cn + (self.bb + self.bb) * sn + self.cc) + self.dd * sn + self.ee;
+         true
+     }
+@@ -39,7 +39,7 @@ impl Function for TrigonometricEquationFunction {
+ impl FunctionWithDerivative for TrigonometricEquationFunction {
+     #[inline]
+     fn derivative(&mut self, x: f64, d: &mut f64) -> bool {
+-        let (cn, sn) = (x.cos(), x.sin());
++        let (sn, cn) = occt_libm::sin_cos(x);
+         *d = -self.aa * cn * sn + self.bb * (cn * cn - sn * sn);
+         *d += *d;
+         *d += -self.cc * sn + self.dd * cn;
+@@ -47,7 +47,7 @@ impl FunctionWithDerivative for TrigonometricEquationFunction {
+     }
+     #[inline]
+     fn values(&mut self, x: f64, f: &mut f64, d: &mut f64) -> bool {
+-        let (cn, sn) = (x.cos(), x.sin());
++        let (sn, cn) = occt_libm::sin_cos(x);
+         let aacn = self.aa * cn;
+         let bbsn = self.bb * sn;
+         *f = aacn * cn + bbsn * (cn + cn) + self.cc * cn + self.dd * sn + self.ee;
+diff --git a/crates/occt-mesh/Cargo.toml b/crates/occt-mesh/Cargo.toml
+index 32d9598..f341d68 100644
+--- a/crates/occt-mesh/Cargo.toml
++++ b/crates/occt-mesh/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 TKMesh: IMeshData, IMeshTools, BRepMeshData, BRepMesh"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-parallel = { path = "../occt-parallel" }
+ occt-math = { path = "../occt-math" }
+diff --git a/crates/occt-mesh/src/range_splitter.rs b/crates/occt-mesh/src/range_splitter.rs
+index e82af2b..57291be 100644
+--- a/crates/occt-mesh/src/range_splitter.rs
++++ b/crates/occt-mesh/src/range_splitter.rs
+@@ -294,9 +294,9 @@ impl RangeSplitter {
+         };
+         let ref_r = cone.ref_radius();
+         let s_ang = cone.semi_angle();
+-        let radius = (ref_r + self.range_v.0 * s_ang.sin())
++        let radius = (ref_r + self.range_v.0 * occt_libm::sin(s_ang))
+             .abs()
+-            .max((ref_r + self.range_v.1 * s_ang.sin()).abs());
++            .max((ref_r + self.range_v.1 * occt_libm::sin(s_ang)).abs());
+         let mut du = TangentialDeflection::arc_angular_step(
+             radius,
+             self.face_deflection,
+diff --git a/crates/occt-offset/Cargo.toml b/crates/occt-offset/Cargo.toml
+index aedd7de..b5204f4 100644
+--- a/crates/occt-offset/Cargo.toml
++++ b/crates/occt-offset/Cargo.toml
+@@ -7,6 +7,7 @@ publish.workspace = true
+ description = "Port of OCCT 8.0.2 TKOffset/{BRepOffset, BRepOffsetAPI} (shell/offset/thick-solid/2D wire offset)"
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-offset/src/analyse.rs b/crates/occt-offset/src/analyse.rs
+index 08045c3..811a988 100644
+--- a/crates/occt-offset/src/analyse.rs
++++ b/crates/occt-offset/src/analyse.rs
+@@ -200,7 +200,7 @@ pub fn is_tangent_faces(edge: &Edge, f1: &Face, f2: &Face) -> bool {
+         let _ = n2.normalize();
+         nb_valid += 1;
+         let sin_ang = n1.crossed(&n2).magnitude();
+-        if sin_ang > ang_tol.sin() || n1.dot(&n2) < 0.0 {
++        if sin_ang > occt_libm::sin(ang_tol) || n1.dot(&n2) < 0.0 {
+             return false;
+         }
+     }
+@@ -404,7 +404,7 @@ impl Analyse {
+         self.map_edge_type.clear();
+ 
+         self.angle = angle;
+-        let sin_tol = angle.sin().abs();
++        let sin_tol = occt_libm::sin(angle).abs();
+ 
+         build_ancestors(shape, &mut self.ancestors);
+ 
+diff --git a/crates/occt-offset/src/api/make_offset.rs b/crates/occt-offset/src/api/make_offset.rs
+index 2fe7bb3..93a975a 100644
+--- a/crates/occt-offset/src/api/make_offset.rs
++++ b/crates/occt-offset/src/api/make_offset.rs
+@@ -148,7 +148,10 @@ impl Prim {
+                 radius,
+                 a0,
+                 ..
+-            } => Pt::new(center.x + radius * a0.cos(), center.y + radius * a0.sin()),
++            } => {
++                let (s, c) = occt_libm::sin_cos(a0);
++                Pt::new(center.x + radius * c, center.y + radius * s)
++            }
+         }
+     }
+ 
+@@ -162,7 +165,8 @@ impl Prim {
+                 sweep,
+             } => {
+                 let a1 = a0 + sweep;
+-                Pt::new(center.x + radius * a1.cos(), center.y + radius * a1.sin())
++                let (sin_a1, cos_a1) = occt_libm::sin_cos(a1);
++                Pt::new(center.x + radius * cos_a1, center.y + radius * sin_a1)
+             }
+         }
+     }
+@@ -172,7 +176,8 @@ impl Prim {
+             Prim::Seg { dir, .. } => dir,
+             Prim::Arc { a0, sweep, .. } => {
+                 let s = if sweep >= 0.0 { 1.0 } else { -1.0 };
+-                Pt::new(-s * a0.sin(), s * a0.cos())
++                let (sin_a0, cos_a0) = occt_libm::sin_cos(a0);
++                Pt::new(-s * sin_a0, s * cos_a0)
+             }
+         }
+     }
+@@ -183,7 +188,8 @@ impl Prim {
+             Prim::Arc { a0, sweep, .. } => {
+                 let a1 = a0 + sweep;
+                 let s = if sweep >= 0.0 { 1.0 } else { -1.0 };
+-                Pt::new(-s * a1.sin(), s * a1.cos())
++                let (sin_a1, cos_a1) = occt_libm::sin_cos(a1);
++                Pt::new(-s * sin_a1, s * cos_a1)
+             }
+         }
+     }
+@@ -248,7 +254,7 @@ impl Prim {
+                 let p1 = self.end();
+                 let chord = 0.5 * p0.cross(p1);
+                 let _ = (center, a0);
+-                let seg = 0.5 * radius * radius * (sweep - sweep.sin());
++                let seg = 0.5 * radius * radius * (sweep - occt_libm::sin(sweep));
+                 chord + seg
+             }
+         }
+diff --git a/crates/occt-offset/src/brep_offset.rs b/crates/occt-offset/src/brep_offset.rs
+index 6d0dc66..1d919f2 100644
+--- a/crates/occt-offset/src/brep_offset.rs
++++ b/crates/occt-offset/src/brep_offset.rs
+@@ -63,16 +63,17 @@ pub fn surface(surf: &HSurface, offset: f64, allow_c0: bool) -> Result<(HSurface
+         }
+         Surface::Cone(c) => {
+             let mut alpha = c.semi_angle();
+-            let mut radius = c.ref_radius() + offset * alpha.cos();
++            let (sin_alpha, cos_alpha) = occt_libm::sin_cos(alpha);
++            let mut radius = c.ref_radius() + offset * cos_alpha;
+             let mut axis = *c.position();
+             if radius >= 0.0 {
+                 let mut z = Vec3::from_dir(axis.direction());
+-                z.multiply(-offset * alpha.sin());
++                z.multiply(-offset * sin_alpha);
+                 axis.translate(&z);
+             } else {
+                 radius = -radius;
+                 let mut z = Vec3::from_dir(axis.direction());
+-                z.multiply(-offset * alpha.sin());
++                z.multiply(-offset * sin_alpha);
+                 axis.translate(&z);
+                 let ax1 = Ax1::new(*axis.location(), *axis.direction());
+                 axis.rotate(&ax1, std::f64::consts::PI);
+diff --git a/crates/occt-offset/src/make_offset.rs b/crates/occt-offset/src/make_offset.rs
+index 043a8cd..4aa3951 100644
+--- a/crates/occt-offset/src/make_offset.rs
++++ b/crates/occt-offset/src/make_offset.rs
+@@ -2955,7 +2955,7 @@ fn offset_bored_box(
+         let m = depth.min(t);
+         let e = t - m;
+         let phi = (e / t).clamp(-1.0, 1.0).acos();
+-        let rho_mouth = r + t * phi.sin();
++        let rho_mouth = r + t * occt_libm::sin(phi);
+         let hole_center = info.bore_center.translated(&n_vec.multiplied(-t));
+ 
+         add_rounded_box_faces_with_hole(
+@@ -3274,10 +3274,11 @@ fn thick_solid_partial_torus(
+     let x_vec = Vec3::from_dir(info.axis.x_direction());
+     let y_vec = Vec3::from_dir(info.axis.y_direction());
+     for (u, sign) in [(info.u0, -1.0), (info.u1, 1.0)] {
+-        let r_hat = x_vec.multiplied(u.cos()).added(&y_vec.multiplied(u.sin()));
++        let (sin_u, cos_u) = occt_libm::sin_cos(u);
++        let r_hat = x_vec.multiplied(cos_u).added(&y_vec.multiplied(sin_u));
+         let t_hat = x_vec
+-            .multiplied(-u.sin() * sign)
+-            .added(&y_vec.multiplied(u.cos() * sign));
++            .multiplied(-sin_u * sign)
++            .added(&y_vec.multiplied(cos_u * sign));
+         let cap_center = loc.translated(&r_hat.multiplied(info.major));
+         let cap_normal = Dir::from_vec(t_hat).map_err(|_| OffsetError::UnknownError)?;
+         let cap_x = Dir::from_vec(r_hat).map_err(|_| OffsetError::UnknownError)?;
+@@ -4623,8 +4624,9 @@ fn detect_countersunk_plate(shape: &Shape, tol: f64) -> Option<CountersunkPlateI
+                 let sign = if d.dot(&axis_vec) >= 0.0 { 1.0 } else { -1.0 };
+                 let z_ref = pt_to_rz(*cone.location()).1;
+                 let r_at = |z: f64| -> f64 {
+-                    let v = (z - z_ref) * sign / cone.semi_angle().cos();
+-                    (cone.ref_radius() + v * cone.semi_angle().sin()).abs()
++                    let (sin_a, cos_a) = occt_libm::sin_cos(cone.semi_angle());
++                    let v = (z - z_ref) * sign / cos_a;
++                    (cone.ref_radius() + v * sin_a).abs()
+                 };
+                 segs.push((r_at(z0), z0, r_at(z1), z1));
+             }
+diff --git a/crates/occt-offset/src/offset2d.rs b/crates/occt-offset/src/offset2d.rs
+index caa44dc..23dd2db 100644
+--- a/crates/occt-offset/src/offset2d.rs
++++ b/crates/occt-offset/src/offset2d.rs
+@@ -152,7 +152,10 @@ impl Prim {
+                 radius,
+                 a0,
+                 ..
+-            } => Pt::new(center.x + radius * a0.cos(), center.y + radius * a0.sin()),
++            } => {
++                let (s, c) = occt_libm::sin_cos(a0);
++                Pt::new(center.x + radius * c, center.y + radius * s)
++            }
+         }
+     }
+ 
+@@ -166,7 +169,8 @@ impl Prim {
+                 sweep,
+             } => {
+                 let a1 = a0 + sweep;
+-                Pt::new(center.x + radius * a1.cos(), center.y + radius * a1.sin())
++                let (sin_a1, cos_a1) = occt_libm::sin_cos(a1);
++                Pt::new(center.x + radius * cos_a1, center.y + radius * sin_a1)
+             }
+         }
+     }
+@@ -185,7 +189,8 @@ impl Prim {
+                 sweep,
+             } => {
+                 let a = a0 + sweep * t;
+-                Pt::new(center.x + radius * a.cos(), center.y + radius * a.sin())
++                let (sin_a, cos_a) = occt_libm::sin_cos(a);
++                Pt::new(center.x + radius * cos_a, center.y + radius * sin_a)
+             }
+         }
+     }
+@@ -202,7 +207,8 @@ impl Prim {
+             Prim::Seg { dir, .. } => dir,
+             Prim::Arc { a0, sweep, .. } => {
+                 let s = if sweep >= 0.0 { 1.0 } else { -1.0 };
+-                Pt::new(-s * a0.sin(), s * a0.cos())
++                let (sin_a0, cos_a0) = occt_libm::sin_cos(a0);
++                Pt::new(-s * sin_a0, s * cos_a0)
+             }
+         }
+     }
+@@ -213,7 +219,8 @@ impl Prim {
+             Prim::Arc { a0, sweep, .. } => {
+                 let a1 = a0 + sweep;
+                 let s = if sweep >= 0.0 { 1.0 } else { -1.0 };
+-                Pt::new(-s * a1.sin(), s * a1.cos())
++                let (sin_a1, cos_a1) = occt_libm::sin_cos(a1);
++                Pt::new(-s * sin_a1, s * cos_a1)
+             }
+         }
+     }
+@@ -293,7 +300,7 @@ impl Prim {
+                 let p0 = self.start();
+                 let p1 = self.end();
+                 let chord = 0.5 * p0.cross(p1);
+-                let seg = 0.5 * radius * radius * (sweep - sweep.sin());
++                let seg = 0.5 * radius * radius * (sweep - occt_libm::sin(sweep));
+                 chord + seg
+             }
+         }
+diff --git a/crates/occt-offset/src/shell_builders.rs b/crates/occt-offset/src/shell_builders.rs
+index 7bb34cb..cc70670 100644
+--- a/crates/occt-offset/src/shell_builders.rs
++++ b/crates/occt-offset/src/shell_builders.rs
+@@ -1631,8 +1631,9 @@ pub(crate) fn detect_revolved(shape: &Shape, tol: f64) -> Option<RevolvedInfo> {
+                 let sign = if c_dir.dot(&ax_dir) >= 0.0 { 1.0 } else { -1.0 };
+                 let z_ref = Vec3::from_points(&ax_loc, cone.location()).dot(&ax_dir);
+                 let r_at = |z: f64| -> f64 {
+-                    let v = (z - z_ref) * sign / cone.semi_angle().cos();
+-                    (cone.ref_radius() + v * cone.semi_angle().sin()).abs()
++                    let (sin_a, cos_a) = occt_libm::sin_cos(cone.semi_angle());
++                    let v = (z - z_ref) * sign / cos_a;
++                    (cone.ref_radius() + v * sin_a).abs()
+                 };
+                 let p0 = Pt::new(r_at(z_min), z_min);
+                 let p1 = Pt::new(r_at(z_max), z_max);
+@@ -2903,7 +2904,8 @@ pub(crate) fn offset_convex_polyhedron_arc(
+         let mut best_max_dot = f64::INFINITY;
+         for step in 0..72 {
+             let ang = (step as f64) * PI / 72.0;
+-            let cand = fx.multiplied(ang.cos()).added(&fy.multiplied(ang.sin()));
++            let (s, c) = occt_libm::sin_cos(ang);
++            let cand = fx.multiplied(c).added(&fy.multiplied(s));
+             let md = ordered
+                 .iter()
+                 .map(|&fi| polys[fi].0.dot(&cand).abs())
+@@ -3146,10 +3148,11 @@ fn make_enlarged_offset_face(
+         Surface::Cone(cone) => {
+             let ax = cone.position();
+             let v = Vec3::from_points(ax.location(), &center);
+-            let vc = v.dot(&Vec3::from_dir(ax.direction())) / cone.semi_angle().cos();
+-            let v_apex = -cone.ref_radius() / cone.semi_angle().sin();
++            let (sin_a, cos_a) = occt_libm::sin_cos(cone.semi_angle());
++            let vc = v.dot(&Vec3::from_dir(ax.direction())) / cos_a;
++            let v_apex = -cone.ref_radius() / sin_a;
+             let (mut v0, mut v1) = (vc - span, vc + span);
+-            if cone.semi_angle().sin().abs() > 1e-9 {
++            if sin_a.abs() > 1e-9 {
+                 if v_apex > v0 && v_apex < v1 {
+                     if vc >= v_apex {
+                         v0 = v_apex + tol * 10.0;
+@@ -3206,7 +3209,8 @@ fn signed_dist_analytic_face(p: Pnt, orig_face: &Face) -> Option<f64> {
+             let z = v.dot(&ax);
+             let r = v.subtracted(&ax.multiplied(z)).magnitude();
+             let a = cone.semi_angle();
+-            (r - cone.ref_radius()) * a.cos() - z * a.sin()
++            let (sin_a, cos_a) = occt_libm::sin_cos(a);
++            (r - cone.ref_radius()) * cos_a - z * sin_a
+         }
+         Surface::Torus(tor) => {
+             let v = Vec3::from_points(tor.location(), &p);
+diff --git a/crates/occt-prim/Cargo.toml b/crates/occt-prim/Cargo.toml
+index 50104e3..5a4c5fa 100644
+--- a/crates/occt-prim/Cargo.toml
++++ b/crates/occt-prim/Cargo.toml
+@@ -7,6 +7,7 @@ license.workspace = true
+ publish.workspace = true
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-geom = { path = "../occt-geom" }
+ occt-topo = { path = "../occt-topo" }
+diff --git a/crates/occt-prim/src/one_axis.rs b/crates/occt-prim/src/one_axis.rs
+index 6cc5c4e..e102173 100644
+--- a/crates/occt-prim/src/one_axis.rs
++++ b/crates/occt-prim/src/one_axis.rs
+@@ -194,7 +194,7 @@ impl OneAxis {
+         if (PI / 2. - angle) * height < CONFUSION {
+             return Err(Error::Domain("cone with angle > PI/2"));
+         }
+-        o.vmax = height / std::hint::black_box(angle).cos();
++        o.vmax = height / occt_libm::cos(angle);
+         o.vmin = 0.;
+         o.set_meridian_cone();
+         Ok(o)
+diff --git a/crates/occt-shadow/Cargo.toml b/crates/occt-shadow/Cargo.toml
+index 9c2821d..d2e7f85 100644
+--- a/crates/occt-shadow/Cargo.toml
++++ b/crates/occt-shadow/Cargo.toml
+@@ -13,6 +13,7 @@ default = []
+ # unify = ["dep:occt-shapeupgrade"]
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-approx = { path = "../occt-approx" }
+ occt-bnd = { path = "../occt-bnd" }
+ occt-bop = { path = "../occt-bop" }
+diff --git a/crates/occt-shadow/src/eval.rs b/crates/occt-shadow/src/eval.rs
+index 1873a14..b7d0015 100644
+--- a/crates/occt-shadow/src/eval.rs
++++ b/crates/occt-shadow/src/eval.rs
+@@ -6743,7 +6743,7 @@ fn eval_sketch3d(
+             let t1 = add3(p0, scale3(u, d));
+             let t2 = add3(p0, scale3(v, d));
+             let bis = norm3(add3(u, v));
+-            let center = add3(p0, scale3(bis, bend / (phi * 0.5).sin()));
++            let center = add3(p0, scale3(bis, bend / occt_libm::sin(phi * 0.5)));
+             let mid = sub3(center, scale3(bis, bend));
+             if let Piece3::Line(_, _, _, _, ref mut end_a) = pieces[i] {
+                 *end_a = t1;
+@@ -6859,7 +6859,8 @@ fn eval_helix(
+                 let th = turns * std::f64::consts::TAU * k as f64 / n as f64;
+                 let r = radius + pitch * th / std::f64::consts::TAU;
+                 let a = start + sign * th;
+-                fr.to_world([r * a.cos(), r * a.sin()])
++                let (s, c) = occt_libm::sin_cos(a);
++                fr.to_world([r * c, r * s])
+             })
+             .collect()
+     } else {
+@@ -6903,7 +6904,8 @@ fn eval_helix(
+         };
+         let x0 = norm3(cross3(d, seed));
+         let y0 = cross3(d, x0);
+-        let x = add3(scale3(x0, start.cos()), scale3(y0, start.sin()));
++        let (s, c) = occt_libm::sin_cos(start);
++        let x = add3(scale3(x0, c), scale3(y0, s));
+         let y = cross3(d, x);
+         let sign = if left { -1.0 } else { 1.0 };
+         let n = ((turns * 32.0).ceil() as usize).max(16);
+@@ -6915,11 +6917,12 @@ fn eval_helix(
+                 let z = pitch * turns * frac;
+                 let r = (radius + z * tan_taper).max(1e-6);
+                 let a = sign * th;
++                let (sin_a, cos_a) = occt_libm::sin_cos(a);
+                 let p = add3(
+                     o,
+                     add3(
+                         scale3(d, z),
+-                        add3(scale3(x, r * a.cos()), scale3(y, r * a.sin())),
++                        add3(scale3(x, r * cos_a), scale3(y, r * sin_a)),
+                     ),
+                 );
+                 Pnt::new(p[0], p[1], p[2])
+@@ -7428,7 +7431,7 @@ fn sweep_wire_bishop_loft(
+         let u = i as f64 / n_seg as f64;
+         let sc = 1.0 + (end_scale - 1.0) * u;
+         let ang = twist_rad * u;
+-        let (sa, ca) = ang.sin_cos();
++        let (sa, ca) = occt_libm::sin_cos(ang);
+         let n_rot = add3(scale3(ni, ca), scale3(bi, sa));
+         let ax3_i = Ax3::new(
+             Pnt::new(pi[0], pi[1], pi[2]),
+diff --git a/crates/occt-shadow/src/expr.rs b/crates/occt-shadow/src/expr.rs
+index 4cc0023..db168ae 100644
+--- a/crates/occt-shadow/src/expr.rs
++++ b/crates/occt-shadow/src/expr.rs
+@@ -173,8 +173,8 @@ impl<'a> Parser<'a> {
+                 }
+                 self.pos += 1;
+                 match ident.as_str() {
+-                    "sin" => arg.sin(),
+-                    "cos" => arg.cos(),
++                    "sin" => occt_libm::sin(arg),
++                    "cos" => occt_libm::cos(arg),
+                     "tan" => arg.tan(),
+                     "sqrt" => arg.sqrt(),
+                     "abs" => arg.abs(),
+diff --git a/crates/occt-shadow/src/sketch.rs b/crates/occt-shadow/src/sketch.rs
+index 590a211..71eef8f 100644
+--- a/crates/occt-shadow/src/sketch.rs
++++ b/crates/occt-shadow/src/sketch.rs
+@@ -135,7 +135,7 @@ impl PlaneFrame {
+     /// Rotate about local x axis by `rot_x_deg`, then offset along the turned normal
+     /// (`gc-features` `plane_rule >= 2`).
+     pub fn offset_angled(&self, d: f64, rot_x_deg: f64) -> Self {
+-        let (s, c) = rot_x_deg.to_radians().sin_cos();
++        let (s, c) = occt_libm::sin_cos(rot_x_deg.to_radians());
+         let y = add3(scale3(self.y, c), scale3(self.n, s));
+         let n = sub3(scale3(self.n, c), scale3(self.y, s));
+         let origin = add3(self.origin, scale3(n, d));
+@@ -2551,7 +2551,8 @@ pub fn offset_planar_wire(
+             Seg2::Arc { c, r, a0, a1, .. } => {
+                 for k in 0..8 {
+                     let th = a0 + (a1 - a0) * (k as f64 / 8.0);
+-                    sample_pts.push([c[0] + r * th.cos(), c[1] + r * th.sin()]);
++                    let (sin_th, cos_th) = occt_libm::sin_cos(th);
++                    sample_pts.push([c[0] + r * cos_th, c[1] + r * sin_th]);
+                 }
+             }
+         }
+@@ -2833,7 +2834,7 @@ pub(crate) fn norm3(v: [f64; 3]) -> [f64; 3] {
+ 
+ pub(crate) fn rotate_vec3(v: [f64; 3], axis: [f64; 3], deg: f64) -> [f64; 3] {
+     let k = norm3(axis);
+-    let (s, c) = deg.to_radians().sin_cos();
++    let (s, c) = occt_libm::sin_cos(deg.to_radians());
+     add3(
+         add3(scale3(v, c), scale3(cross3(k, v), s)),
+         scale3(k, dot3(k, v) * (1.0 - c)),
+diff --git a/crates/occt-shadow/src/suite.rs b/crates/occt-shadow/src/suite.rs
+index e3e670f..1eafb48 100644
+--- a/crates/occt-shadow/src/suite.rs
++++ b/crates/occt-shadow/src/suite.rs
+@@ -108,8 +108,9 @@ fn build_flanged_plate_bolt_circle() -> Result<Shape, String> {
+     let r_bc = 42.0;
+     for i in 0..4 {
+         let ang = (i as f64) * (PI * 0.5);
+-        let x = r_bc * ang.cos();
+-        let y = r_bc * ang.sin();
++        let (s, c) = occt_libm::sin_cos(ang);
++        let x = r_bc * c;
++        let y = r_bc * s;
+         let hole = cyl_solid(pnt(x, y, -1.0), dir(0.0, 0.0, 1.0)?, 6.0, 12.0)?;
+         cur = bop_cut(cur, hole)?;
+     }
+@@ -277,7 +278,8 @@ fn build_extruded_hex_nut() -> Result<Shape, String> {
+     let pts: Vec<Pnt> = (0..6)
+         .map(|i| {
+             let a = (i as f64) * (PI / 3.0);
+-            pnt(r * a.cos(), r * a.sin(), 0.0)
++            let (s, c) = occt_libm::sin_cos(a);
++            pnt(r * c, r * s, 0.0)
+         })
+         .collect();
+     let mut mw = MakeWire::new();
+diff --git a/crates/occt-shapeanalysis/Cargo.toml b/crates/occt-shapeanalysis/Cargo.toml
+index f2ef069..96bce59 100644
+--- a/crates/occt-shapeanalysis/Cargo.toml
++++ b/crates/occt-shapeanalysis/Cargo.toml
+@@ -7,6 +7,7 @@ license.workspace = true
+ publish.workspace = true
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-shapeanalysis/src/shape_analysis/surface.rs b/crates/occt-shapeanalysis/src/shape_analysis/surface.rs
+index dcc3a5c..e7dccd1 100644
+--- a/crates/occt-shapeanalysis/src/shape_analysis/surface.rs
++++ b/crates/occt-shapeanalysis/src/shape_analysis/surface.rs
+@@ -189,7 +189,7 @@ impl ShapeAnalysisSurface {
+ 
+         match self.surf.as_ref() {
+             Surface::Cone(cone) => {
+-                let v_apex = -cone.ref_radius() / cone.semi_angle().sin();
++                let v_apex = -cone.ref_radius() / occt_libm::sin(cone.semi_angle());
+                 self.preci[0] = 0.0;
+                 self.p3d[0] = cone.apex();
+                 self.first_p2d[0] = Pnt2d::new(su1, v_apex);
+diff --git a/crates/occt-shapefix/Cargo.toml b/crates/occt-shapefix/Cargo.toml
+index 817137a..6b3cb8f 100644
+--- a/crates/occt-shapefix/Cargo.toml
++++ b/crates/occt-shapefix/Cargo.toml
+@@ -7,6 +7,7 @@ license.workspace = true
+ publish.workspace = true
+ 
+ [dependencies]
++occt-libm = { path = "../occt-libm" }
+ occt-gp = { path = "../occt-gp" }
+ occt-math = { path = "../occt-math" }
+ occt-bspl = { path = "../occt-bspl" }
+diff --git a/crates/occt-shapefix/src/wire.rs b/crates/occt-shapefix/src/wire.rs
+index bab4694..f007a82 100644
+--- a/crates/occt-shapefix/src/wire.rs
++++ b/crates/occt-shapefix/src/wire.rs
+@@ -233,7 +233,7 @@ impl ShapeFixWire {
+     }
+ 
+     pub fn set_max_tail_angle(&mut self, angle: f64) {
+-        let s = angle.sin();
++        let s = occt_libm::sin(angle);
+         self.max_tail_angle_sine = if s >= 0.0 { s } else { 0.0 };
+     }
+ 
+-- 
+2.53.0
+

@@ -1,0 +1,3 @@
+p=(circle(10)-circle(8)).sweep(path([0,0,-4],[0,0,0],arc([30,0,30]),[34,0,30]))
+b=p+(circle(18)-circle(8)).extrude(4).at(z=-4)
+b+=(cylinder(18,4,axis=X)-cylinder(8,4,axis=X)).at(30,0,30)

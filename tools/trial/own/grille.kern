@@ -1,0 +1,2 @@
+b=(rect(80,50,r=4)-circle(2.5).at(grid(7,4,10))).extrude(3)
+b.chamfer(.5,top,outer)

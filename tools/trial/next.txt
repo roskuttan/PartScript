@@ -1,0 +1,84 @@
+# collar
+A split shaft collar, 12 wide: a ring of 40 outside and 20 inside diameter with a slit, 2 wide, that cuts through it on one side only, from the bore to the outside.
+---
+r=pi/180
+k=sqrt(399)+400*asin(1/20)*r-sqrt(99)-100*asin(1/10)*r
+v=12*(300*pi-k)
+s=[20+sqrt(399),40,12]
+
+# angle
+An angle bracket of 3 mm sheet with sharp corners, 60 long. Both legs are 40 wide, measured on the outside. Each leg has two slots, 5.5 wide and 12 long overall with round ends, that lie along the length of the bracket. Their centres are 30 apart, 15 from the free edge of the leg, and symmetrical about the middle of the length.
+---
+v=60*(40*3+37*3)-4*3*(6.5*5.5+pi*2.75**2)
+s=[60,40,40]
+
+# vpulley
+A V-belt pulley, 60 in diameter and 16 wide. Around the middle of its rim runs a V-shaped groove, 10 wide at the outside and 8 deep, with a sharp bottom. The bore is 12 in diameter and has a keyway along its whole length, 4 wide, whose flat bottom lies 8 from the axis.
+---
+k=32-2*sqrt(32)-36*asin(1/3)*pi/180
+v=16*(864*pi-k)-2*pi*(30-8/3)*40
+s=[60,60,16]
+
+# cover
+A round cover, 80 in diameter and 4 thick. Six holes sit evenly on a circle of 64 diameter. They are 4.5 in diameter and countersunk from the top with a 90 degree cone that is 9 in diameter at the surface.
+---
+v=4*pi*1600-6*pi*(2.25**2*4+2.25*(4.5**2+4.5*2.25+2.25**2)/3-2.25**3)
+s=[80,80,4]
+
+# tnut
+A nut for a T-slot, 20 long: the lower part is 10 wide and 3 tall, the upper part is 5.8 wide and 2.5 tall, and both are centred on the same line. A hole of 3.3 diameter goes upright through the middle.
+---
+v=20*(30+5.8*2.5)-1.65**2*pi*5.5
+s=[10,20,5.5]
+
+# jig
+A drilling jig: a block 40 long in x, 30 deep in y and 25 tall. A straight hole of 10 diameter starts in the middle of the top and leans by 20 degrees from the vertical, so that it leaves the underside further towards +x.
+---
+v=30000-pi*25*25/cos(20)
+s=[40,30,25]
+
+# plug
+A plug, 30 in diameter and 25 long, with a groove for a seal all around it. The section of the groove is a half circle of radius 2 whose centre lies on the outside of the plug, 8 below the top.
+---
+v=pi*225*25-2*pi*(15-8/(3*pi))*2*pi
+s=[30,30,25]
+
+# hopper
+A square hopper with four flat sloping sides, open at the top and at the bottom, 50 tall. Outside it is 60 x 60 at the top and 20 x 20 at the bottom, inside it is 54 x 54 at the top and 14 x 14 at the bottom.
+---
+v=50/3*(3600+1200+400-2916-756-196)
+s=[60,60,50]
+
+# bowl
+A bowl: the lower half of a hollow ball of 80 outside and 72 inside diameter. It stands on a round foot, 40 in diameter, that is solid up to the outside of the ball and ends 4 below its lowest point.
+---
+v=2*pi/3*(40**3-36**3)+pi*400*44-2*pi/3*(40**3-1200**1.5)
+s=[80,80,44]
+
+# piston
+A piston, 50 in diameter and 45 tall, hollow from below: a bore of 40 diameter ends 6 under the top. Two grooves for rings, 2 wide and 2 deep, run around the outside. The upper one begins 4 below the top, the lower one 10 below the top. A hole of 12 diameter goes crosswise through both walls, its axis 15 above the lower edge.
+---
+m=1000
+t=[-90+(i+0.5)*180/m for i in range(m)]
+k=sum([144*cos(a)**2*(sqrt(625-36*sin(a)**2)-sqrt(400-36*sin(a)**2)) for a in t])*pi/m
+v=pi*(625*45-400*39-384)-k
+s=[50,50,45]
+
+# sign
+A sign, 100 x 40 and 3 thick, with corners of radius 6. On its top stands a rim, 2 wide and 1.5 high, that follows the whole outline.
+---
+a=4000-(4-pi)*36
+v=4.5*a-1.5*(96*36-(4-pi)*16)
+s=[100,40,4.5]
+
+# strip
+A grip strip: a bar 60 long, 10 wide and 10 tall with ten V-shaped notches across its top. They follow each other every 6 along the length, and the middle of the first one is 3 from the end. Each notch is 3 wide at the top and 2 deep.
+---
+v=6000-10*3*10
+s=[60,10,10]
+
+# reducer
+A pipe reducer with a straight axis: first 20 long with 40 outside and 36 inside diameter, then a cone 30 long, then 20 long with 25 outside and 21 inside diameter. In the cone the wall is 2 thick too, measured at a right angle to the axis.
+---
+v=pi*20*(400-324)+pi*10*(400+250+156.25-324-189-110.25)+pi*20*(156.25-110.25)
+s=[40,40,70]

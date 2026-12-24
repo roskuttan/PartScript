@@ -1,0 +1,169 @@
+From 90f1d04bc68d7de37585e748557656a6d577f3c8 Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:35:35 +0530
+Subject: [PATCH 13/17] inttools: a circle round the axis of a cone, sphere or
+ torus needs no search
+
+Its distance to the surface is the same all along it, so if that is larger than the
+tolerance the two do not meet. The general search took most of the time of a round
+beside a torus: 30 ms now instead of up to 330.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/occt-bop/tests/circle_round_axis.rs | 75 ++++++++++++++++++++++
+ crates/occt-inttools/src/bean_face.rs      | 43 ++++++++++++-
+ 2 files changed, 117 insertions(+), 1 deletion(-)
+ create mode 100644 crates/occt-bop/tests/circle_round_axis.rs
+
+diff --git a/crates/occt-bop/tests/circle_round_axis.rs b/crates/occt-bop/tests/circle_round_axis.rs
+new file mode 100644
+index 0000000..68ef7b9
+--- /dev/null
++++ b/crates/occt-bop/tests/circle_round_axis.rs
+@@ -0,0 +1,75 @@
++// Licensed under LGPL-2.1-only WITH OCCT-exception-1.0
++
++//! Circles round the axis of a cone, sphere or torus lie in its face as a whole or not at all.
++
++use occt_brepbuilder::MakeEdge;
++use occt_gp::{Ax2, Circ, Dir, Pnt, Vec3};
++use occt_inttools::{Context, EdgeFace};
++use occt_prim::api::MakeOneAxis;
++use occt_topo::{Edge, Explorer, Face, Shape, ShapeEnum};
++
++fn axis() -> Ax2 {
++    Ax2::new(Pnt::new(1., 2., 3.), Dir::new(1., 2., -2.).unwrap(), Dir::new(2., 1., 2.).unwrap()).unwrap()
++}
++
++/// The largest face, which is the round one.
++fn round_face(solid: &Shape) -> Face {
++    let mut ex = Explorer::find(solid, ShapeEnum::Face);
++    let mut faces = Vec::new();
++    while ex.more() {
++        faces.push(Face::try_from(ex.current().clone()).unwrap());
++        ex.next();
++    }
++    let area = |f: &Face| occt_gprop::brep_gprop::surface_properties(f.as_shape(), false).unwrap().mass();
++    faces.into_iter().max_by(|a, b| area(a).total_cmp(&area(b))).unwrap()
++}
++
++/// Whether the circle of radius `rho` at the height `z` is in the face as a whole. None if it is not in it at all.
++fn whole(face: &Face, rho: f64, z: f64) -> Option<bool> {
++    let a = axis();
++    let center = a.location().translated(&Vec3::from_dir(a.direction()).scaled(z));
++    let circle = Circ::new(Ax2::new(center, *a.direction(), *a.x_direction()).unwrap(), rho).unwrap();
++    let edge: Edge = MakeEdge::curve(&MakeEdge::circle(&circle)).unwrap().edge().unwrap().clone();
++    let mut both = EdgeFace::new();
++    both.set_edge(edge);
++    both.set_face(face.clone());
++    both.set_range_bounds(0., 2. * std::f64::consts::PI);
++    both.perform(&mut Context::new()).unwrap();
++    assert!(both.is_done());
++    let parts = both.common_parts();
++    assert!(parts.len() < 2, "{} parts", parts.len());
++    parts.first().map(|p| (p.range1().last() - p.range1().first() - 2. * std::f64::consts::PI).abs() < 1e-9)
++}
++
++#[test]
++fn round_a_torus() {
++    let face = round_face(MakeOneAxis::torus_axes(axis(), 6., 2.).solid().unwrap().as_shape());
++    for a in [0.1_f64, 1.3, 2.9, 4.4] {
++        assert_eq!(whole(&face, 6. + 2. * a.cos(), 2. * a.sin()), Some(true));
++        for r in [1.999, 2.001] {
++            assert_eq!(whole(&face, 6. + r * a.cos(), r * a.sin()), None);
++        }
++    }
++}
++
++#[test]
++fn round_a_sphere() {
++    let face = round_face(MakeOneAxis::sphere_axes(axis(), 5.).solid().unwrap().as_shape());
++    for a in [-1.2_f64, 0.3, 1.] {
++        assert_eq!(whole(&face, 5. * a.cos(), 5. * a.sin()), Some(true));
++        for r in [4.999, 5.001] {
++            assert_eq!(whole(&face, r * a.cos(), r * a.sin()), None);
++        }
++    }
++}
++
++#[test]
++fn round_a_cone() {
++    let face = round_face(MakeOneAxis::cone_axes(axis(), 6., 2., 8.).unwrap().solid().unwrap().as_shape());
++    for z in [1., 4., 7.] {
++        assert_eq!(whole(&face, 6. - z / 2., z), Some(true));
++        for d in [-0.001, 0.001] {
++            assert_eq!(whole(&face, 6. - z / 2. + d, z), None);
++        }
++    }
++}
+diff --git a/crates/occt-inttools/src/bean_face.rs b/crates/occt-inttools/src/bean_face.rs
+index 7fda7b7..fddefb7 100644
+--- a/crates/occt-inttools/src/bean_face.rs
++++ b/crates/occt-inttools/src/bean_face.rs
+@@ -13,7 +13,7 @@ use occt_extrema2::gen_locate_ext_ps::GenLocateExtPS;
+ use occt_extrema2::int_cs::HInter;
+ use occt_geom::{CurveType, GeomAdaptorCurve, GeomCurve, GeomSurface, HSurface, Surface, SurfaceType};
+ use occt_geomint::geom_int::adjust_periodic;
+-use occt_gp::{elclib, elslib, precision, Ax1, Lin, Pnt, Vec3};
++use occt_gp::{elclib, elslib, precision, Ax1, Circ, Lin, Pnt, Vec3};
+ use occt_topo::brep::tool as bt;
+ use occt_topo::{Edge, Face};
+ 
+@@ -56,6 +56,39 @@ impl Default for BeanFaceIntersector {
+     }
+ }
+ 
++/// The distance between a cone, sphere or torus and a circle round its axis, which is the same all along the circle.
++/// None if the circle or the surface is another one.
++fn gap_round_axis(circ: &Circ, sa: &SurfaceAdaptor) -> Result<Option<f64>> {
++    // From a point in the half-plane through the axis, at the distance rho from it and the height z, to the profile of
++    // the surface there. The part of the profile across the axis counts too.
++    let (axis, profile): (Ax1, Box<dyn Fn(f64, f64) -> f64>) = match sa.get_type()? {
++        SurfaceType::Sphere => {
++            let sphere = sa.sphere()?;
++            let r = sphere.radius();
++            let axis = Ax1::new(*sphere.location(), *circ.axis().direction());
++            (axis, Box::new(move |rho, z| rho.hypot(z) - r))
++        }
++        SurfaceType::Torus => {
++            let torus = sa.torus()?;
++            let (major, minor) = (torus.major_radius(), torus.minor_radius());
++            (*torus.axis(), Box::new(move |rho, z| (rho - major).hypot(z) - minor))
++        }
++        SurfaceType::Cone => {
++            let cone = sa.cone()?;
++            let (radius, (sin, cos)) = (cone.ref_radius(), cone.semi_angle().sin_cos());
++            (*cone.axis(), Box::new(move |rho, z| (rho - radius) * cos - z * sin))
++        }
++        _ => return Ok(None),
++    };
++    let (z, rho) = (Vec3::from_dir(axis.direction()), circ.radius());
++    let lean = Vec3::from_dir(circ.axis().direction()).crossed(&z).magnitude();
++    if Lin::new(axis).distance(circ.location()) + rho * lean > 0.01 * precision::confusion() {
++        return Ok(None);
++    }
++    let height = Vec3::from_points(axis.location(), circ.location()).dot(&z);
++    Ok(Some(profile(rho, height).abs().min(profile(-rho, height).abs())))
++}
++
+ impl BeanFaceIntersector {
+     pub fn new() -> Self {
+         Self {
+@@ -321,6 +354,14 @@ impl BeanFaceIntersector {
+         let mut has_intersection = true;
+         let st = sa.get_type()?;
+ 
++        if ct == CurveType::Circle {
++            if let Some(gap) = gap_round_axis(&ca.circle()?, sa)? {
++                if gap > self.my_criteria + precision::confusion() {
++                    return Ok(true);
++                }
++            }
++        }
++
+         if st == SurfaceType::Plane {
+             let pln = sa.plane()?;
+             let (dir, p_loc, r_circ) = match ct {
+-- 
+2.53.0
+

@@ -1,0 +1,3 @@
+b=cylinder(6,50)
+b.chamfer(1,top,bottom)
+b-=cylinder(2,20).at(z=-10).rotate(X,90).at(z=8)

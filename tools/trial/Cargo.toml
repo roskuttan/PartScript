@@ -1,0 +1,8 @@
+# Lets a model that has never seen the language make parts with nothing but the `kern` server.
+# Not part of the workspace: it needs the `claude` command and uses its account.
+[package]
+name = "trial"
+version = "0.0.1"
+edition = "2024"
+
+[workspace]

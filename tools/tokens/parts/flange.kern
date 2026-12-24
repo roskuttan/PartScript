@@ -1,0 +1,6 @@
+b=cylinder(50,12)+cylinder(25,40)
+b.fillet(5,concave)
+b.hole(30)
+b.chamfer(1,top)
+b.hole(9,at=ring(6,38),on=bottom)
+export(b,"flange.step")

@@ -1,0 +1,2 @@
+b=box([0,-7,0],[60,7,10])+cylinder(15,20)+cylinder(10,16).at(60)
+b-=[cylinder(7,20),cylinder(4,16).at(60)]

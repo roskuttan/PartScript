@@ -1,0 +1,2 @@
+web=hull(circle(15),circle(12).at(0,25)).on(YZ).extrude(10)
+b=cylinder(10,20,axis=X)+cylinder(8,18,axis=X).at(30,0,25)+cylinder(10,20,axis=X).at(58)+web.at([[20,0,0],[48,0,0]])

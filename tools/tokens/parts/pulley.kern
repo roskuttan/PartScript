@@ -1,0 +1,4 @@
+b=poly([6,0],[30,0],[30,3],[22,8],[22,12],[30,17],[30,20],[6,20]).revolve()
+b.fillet(1,concave)
+b-=cylinder(2,40).on(XZ).at(0,0,10)
+export(b,"pulley.step")

@@ -1,0 +1,4 @@
+s=circle(25)+rect([-40,0],[40,5])-circle(20)
+s&=rect([-50,0],[50,50])
+b=s.on(XZ).extrude(20,center=True)
+b.hole(6.5,at=[[32.5,0],[-32.5,0]])

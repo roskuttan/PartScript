@@ -1,0 +1,82 @@
+# gusset
+A triangular plate, 5 thick, with round corners: its outline is the tightest one around three circles of radius 8 about [0,0], [60,0] and [0,40]. A 6 mm hole goes through the middle of each of the three circles.
+---
+v=5*(1200+8*(100+sqrt(60**2+40**2))+64*pi-27*pi)
+s=[76,56,5]
+
+# crank
+A crank arm. A bar 14 wide and 10 thick runs along x from the origin to x=60. Around the origin stands a boss of 30 diameter and 20 height, around x=60 one of 20 diameter and 16 height. All three stand on the ground. A 14 mm hole goes through the big boss and an 8 mm hole through the small one.
+---
+a=7*sqrt(225-49)+225*asin(7/15)*pi/180
+b=7*sqrt(100-49)+100*asin(0.7)*pi/180
+v=pi*225*20+pi*100*16+10*(14*60-a-b)-pi*49*20-pi*16*16
+s=[85,30,20]
+
+# bushing
+A flanged bushing with an upright axis. The flange at the bottom is 30 in diameter and 4 thick, the body above it is 20 in diameter, and the whole is 25 tall. A 12 mm bore goes right through. The bore has a 1 mm chamfer at both ends, and so has the outer edge at the top of the body.
+---
+v=pi*(900+2100-900-2*((36+42+49)/3-36)-(100-(100+90+81)/3))
+s=[30,30,25]
+
+# die
+A die: the common part of a cube with 16 mm edges and a ball of radius 11 about the middle of the cube.
+---
+v=4/3*pi*11**3-6*pi*90
+s=[16,16,16]
+
+# nut
+A hexagon nut, 19 across the flats and 10 tall, with a 12 mm hole through it. Both ends of the hole are chamfered at 45 degrees and are 13.5 in diameter at the face.
+---
+v=10*19**2*sqrt(3)/2-360*pi-2*pi*0.75*((6.75**2+6.75*6+36)/3-36)
+s=[19/cos(30),19,10]
+
+# tray
+A tray 120 x 80 and 25 tall, open on top, with walls and floor 2 thick. Its upright outer edges are rounded to 8. Inside, a wall that is 2 thick as well crosses the tray from front to back in the middle. Its top is 15 above the underside of the tray.
+---
+v=(9600-(4-pi)*64)*25-(116*76-(4-pi)*36)*23+2*76*13
+s=[120,80,25]
+
+# hinge
+One leaf of a hinge. A plate reaches from x=0 to 30, y=0 to 60 and z=0 to 4. Two knuckles, solid rods of 10 diameter, lie parallel to y with their axis at x=0 and z=5: one from y=0 to 20 and one from y=40 to 60. A hole of 5 diameter runs along that axis through the whole leaf; between the knuckles it cuts into the plate as well.
+---
+r=pi/180
+k=12.5*(pi/2-asin(0.2)*r)-sqrt(24)/2
+h=3.125*(pi/2-asin(0.4)*r)-sqrt(5.25)/2
+v=30*60*4+40*(25*pi-k)-40*6.25*pi-20*h
+s=[35,60,10]
+
+# ratchet
+A ratchet wheel, 6 thick, with 12 equal teeth. Its outline has only straight sides: each tooth rises along a radial line from radius 20 to its tip at radius 25, and from the tip a straight line falls to the foot of the next tooth. One tip lies on the x axis. A 10 mm hole goes through the middle.
+---
+v=6*(1500-25*pi)
+s=[50,50,6]
+
+# dome
+A hollow half ball that lies on the ground with its open side: outside radius 30, wall 3 thick. A round hole of 10 diameter goes through the wall at the very top.
+---
+v=2*pi/3*(875**1.5-704**1.5)
+s=[60,60,sqrt(875)]
+
+# hook
+A hook bent from round wire of 6 diameter. Its centre line lies in the xz plane: from [0,0,50] straight down to the origin, then along a half circle below z=0 to [24,0,0], and from there straight up by 10.
+---
+v=9*pi*(60+12*pi)
+s=[30,6,65]
+
+# impeller
+An impeller: a hub of 20 diameter and 15 height with a 6 mm bore, and six straight radial blades, each 2 thick and as tall as the hub, evenly spaced around it. The flat outer end of each blade is 40 from the axis, and the first blade points along x.
+---
+v=15*(100*pi-9*pi+6*(80-sqrt(99)-100*asin(0.1)*pi/180))
+s=[80,2*(40*sin(60)+cos(60)),15]
+
+# axle
+An axle that lies along x: 20 in diameter from x=0 to 30, 28 from there to x=70, and 20 again up to x=100. A flat is milled on top of the thick part over its whole length, 2 deep.
+---
+v=6000*pi+40*(196*pi-196*acos(12/14)*pi/180+12*sqrt(52))
+s=[100,28,26]
+
+# bolt
+A hexagon bolt that stands on its head. The head is 13 across the flats and 5 tall, the round shank on it is 8 in diameter and 30 long, and the free end of the shank has a 1 mm chamfer. There is no thread.
+---
+v=5*13**2*sqrt(3)/2+480*pi-pi*(16-37/3)
+s=[13/cos(30),13,35]

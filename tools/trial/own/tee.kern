@@ -1,0 +1,3 @@
+o=cylinder(10,60,center=True,axis=X)+cylinder(10,30)
+i=cylinder(7,60,center=True,axis=X)+cylinder(7,30)
+b=o-i

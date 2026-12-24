@@ -1,0 +1,3 @@
+b=box(80,60,5)+box(2,60,25).at(grid(9,1,7),z=5)
+b.hole(4,at=grid(2,2,72,50),on=bottom)
+export(b,"heatsink.step")

@@ -1,0 +1,1056 @@
+From 1abd700c91dbdc174834ebce803766ca0cd72ff4 Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:54:46 +0530
+Subject: [PATCH 12/17] fillet: exact rounds of whole rings beside spheres and
+ toruses
+
+Where a turned face meets a sphere or torus, the round of the ring between them mostly
+failed: "convex rolling-ball fillet did not remove material", "failed BRepCheck
+validity", or a wrong shape reported as done (the inner rim of a half torus, the rim of a
+ball's dimple in a plate). The tool for a round edge was built for planes and cylinders
+only, and the shortcut for a ball and a plane took every ball for a solid one.
+
+In the half-plane through the axis the two faces are lines and circles, so the center
+of the rolling ball is where their offsets meet, and the round is that arc turned about
+the axis: a torus or a sphere, exactly. An edge that is split round its circle is
+rounded in one piece. The volume that the boolean removes or adds is compared with the
+exact volume of the turned profile, so a ball that runs into another part of the solid
+is refused, not built wrong.
+
+Six of the nine tests in ring_fillets.rs failed before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../occt-fillet/src/chfi3d/axisym_fillet.rs   | 540 ++++++++++++++++++
+ .../occt-fillet/src/chfi3d/general_builder.rs |  37 +-
+ crates/occt-fillet/src/chfi3d/mod.rs          |   1 +
+ .../occt-fillet/src/chfi3d/solid_builder.rs   |  16 +-
+ crates/occt-fillet/tests/ring_fillets.rs      | 273 +++++++++
+ docs/occt-fillet.md                           |   1 +
+ 6 files changed, 852 insertions(+), 16 deletions(-)
+ create mode 100644 crates/occt-fillet/src/chfi3d/axisym_fillet.rs
+ create mode 100644 crates/occt-fillet/tests/ring_fillets.rs
+
+diff --git a/crates/occt-fillet/src/chfi3d/axisym_fillet.rs b/crates/occt-fillet/src/chfi3d/axisym_fillet.rs
+new file mode 100644
+index 0000000..23fd4fc
+--- /dev/null
++++ b/crates/occt-fillet/src/chfi3d/axisym_fillet.rs
+@@ -0,0 +1,540 @@
++// Copyright (c) 1993-1999 Matra Datavision
++// Copyright (c) 1999-2026 Open CASCADE SAS
++//
++// This file is part of occt-rs, a port of Open CASCADE Technology (OCCT) 8.0.2.
++//
++// SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
++
++//! Exact constant-radius fillets of the round edges between faces turned about one axis: planes, cylinders,
++//! cones, spheres and toruses.
++//!
++//! In the half-plane through the axis the two faces are lines and circles, so the center of the rolling ball is
++//! where their two offsets meet, and the blend is the torus (or sphere) of one arc turned about the axis. An edge
++//! that is split round its circle is rounded in one piece, by one tool for the whole turn.
++//!
++//! What the boolean operation removed or added is checked against the exact volume of the turned profile, so a ball
++//! that touches a face past its end, or runs into another part of the solid, is turned down and not built wrong.
++
++use std::f64::consts::TAU;
++use std::sync::Arc;
++
++use occt_bop::{Cut, Fuse};
++use occt_brepadaptor::{BRepAdaptorCurve, BRepAdaptorSurface};
++use occt_classify::brep_class3d::SolidClassifier;
++use occt_geom::{CurveType, Plane, Surface, SurfaceType};
++use occt_gp::{precision, Ax1, Ax3, Dir, Pnt, Vec3};
++use occt_prim::MakeRevol;
++use occt_topo::topods::face as to_face;
++use occt_topo::{
++    top_exp, Builder as BRepBuilder, Edge, Face, IndexedDataMapOfShapeListOfShape, Orientation, Shape, ShapeEnum,
++    Vertex,
++};
++
++use crate::chfi3d::general_builder::{
++    add2, advance_history_shapes, bake_non_identity_locations, classify_4_sectors, dot2, finish, from_2d,
++    make_arc_edge_on_plane, make_line_edge_on_plane, normalize2, polygon_signed_area, scale2, shape_volume, sub2,
++    unwrap_single_solid,
++};
++use crate::chfi3d::solid_builder::{FilletEdgeSpec, FilletHistory};
++use crate::error::{Error, Result};
++
++const TOL: f64 = precision::confusion();
++
++/// A point or direction in the half-plane: distance from the axis, height along it.
++type Rz = (f64, f64);
++
++/// A face in the half-plane.
++#[derive(Clone, Copy)]
++enum Meridian {
++    /// Along the tangent of the face at the edge.
++    Line,
++    Arc { center: Rz, radius: f64 },
++}
++
++/// One of the two faces, seen from the edge.
++#[derive(Clone, Copy)]
++struct Side {
++    curve: Meridian,
++    /// Outward normal of the solid at the edge.
++    normal: Rz,
++    /// From the edge into the face.
++    into: Rz,
++}
++
++/// The edges on one circle, all the way round.
++struct Ring {
++    center: Pnt,
++    axis: Dir,
++    start: Vec3,
++    circle_radius: f64,
++    radius: f64,
++    turn: f64,
++    edges: Vec<Edge>,
++    faces: Vec<Face>,
++    adaptors: (BRepAdaptorSurface, BRepAdaptorSurface),
++}
++
++fn norm(a: Rz) -> f64 {
++    a.0.hypot(a.1)
++}
++
++fn cross(a: Rz, b: Rz) -> f64 {
++    a.0 * b.1 - a.1 * b.0
++}
++
++/// The meridian of a face through the point `p` of the circle, and its unit normal there with either sign.
++fn meridian(s: &BRepAdaptorSurface, ring_center: &Pnt, axis: &Dir, p: Rz) -> Option<(Meridian, Rz)> {
++    let z = Vec3::from_dir(axis);
++    // The height of a point of the axis, when `at` is one and `dir` is along it.
++    let on_axis = |at: &Pnt, dir: Option<&Dir>| {
++        if dir.is_some_and(|d| d.crossed_vec(axis).magnitude() > 1e-9) {
++            return None;
++        }
++        let v = Vec3::from_points(ring_center, at);
++        let h = v.dot(&z);
++        (v.subtracted(&z.scaled(h)).magnitude() <= TOL).then_some(h)
++    };
++    let arc = |center: Rz, radius: f64| {
++        let to = sub2(p, center);
++        ((norm(to) - radius).abs() <= 10.0 * TOL).then(|| (Meridian::Arc { center, radius }, scale2(to, 1.0 / norm(to))))
++    };
++    match s.get_type() {
++        SurfaceType::Plane => {
++            let d = *s.plane().ok()?.axis().direction();
++            (d.crossed_vec(axis).magnitude() <= 1e-9).then_some((Meridian::Line, (0.0, 1.0)))
++        }
++        SurfaceType::Cylinder => {
++            let c = s.cylinder().ok()?;
++            on_axis(c.location(), Some(c.axis().direction()))?;
++            Some((Meridian::Line, (1.0, 0.0)))
++        }
++        SurfaceType::Cone => {
++            let c = s.cone().ok()?;
++            on_axis(c.location(), Some(c.axis().direction()))?;
++            let apex = on_axis(&c.apex(), None)?;
++            // The line from the apex to the edge.
++            let along = normalize2(sub2(p, (0.0, apex))).ok()?;
++            Some((Meridian::Line, (along.1, -along.0)))
++        }
++        SurfaceType::Sphere => {
++            let c = s.sphere().ok()?;
++            arc((0.0, on_axis(c.location(), None)?), c.radius())
++        }
++        SurfaceType::Torus => {
++            let c = s.torus().ok()?;
++            let h = on_axis(c.location(), Some(c.axis().direction()))?;
++            arc((c.major_radius(), h), c.minor_radius())
++        }
++        _ => None,
++    }
++}
++
++/// `Dir ^ Dir` as a vector, zero for parallel directions.
++trait CrossedVec {
++    fn crossed_vec(&self, o: &Dir) -> Vec3;
++}
++
++impl CrossedVec for Dir {
++    fn crossed_vec(&self, o: &Dir) -> Vec3 {
++        Vec3::from_dir(self).crossed(&Vec3::from_dir(o))
++    }
++}
++
++/// The rings that `specs` make up, None when one of the edges is not part of a whole ring this module is for.
++fn rings(input: &Shape, specs: &[FilletEdgeSpec]) -> Option<Vec<Ring>> {
++    let mut ef = IndexedDataMapOfShapeListOfShape::new();
++    top_exp::map_shapes_and_ancestors(input, ShapeEnum::Edge, ShapeEnum::Face, &mut ef);
++    let mut rings: Vec<Ring> = Vec::new();
++    for sp in specs {
++        if sp.variable {
++            return None;
++        }
++        let curve = BRepAdaptorCurve::new(&sp.edge).ok()?;
++        if curve.get_type() != CurveType::Circle {
++            return None;
++        }
++        let circle = curve.circle().ok()?;
++        let turn = (curve.last_parameter() - curve.first_parameter()).abs();
++        let known = rings.iter_mut().find(|r| {
++            r.center.distance(circle.location()) <= TOL
++                && (r.circle_radius - circle.radius()).abs() <= TOL
++                && r.axis.crossed_vec(circle.axis().direction()).magnitude() <= 1e-9
++        });
++        if known.as_ref().is_some_and(|r| r.edges.iter().any(|e| e.is_same(&sp.edge))) {
++            continue;
++        }
++        let [a, b] = ef.seek(sp.edge.as_shape())?.as_slice() else { return None };
++        if a.is_same(b) {
++            return None;
++        }
++        let faces = [to_face(a).ok()?, to_face(b).ok()?];
++        match known {
++            Some(r) => {
++                if r.radius != sp.r1 {
++                    return None;
++                }
++                r.turn += turn;
++                r.edges.push(sp.edge.clone());
++                r.faces.extend(faces);
++            }
++            None => rings.push(Ring {
++                center: *circle.location(),
++                axis: *circle.axis().direction(),
++                start: Vec3::from_dir(circle.x_axis().direction()),
++                circle_radius: circle.radius(),
++                radius: sp.r1,
++                turn,
++                edges: vec![sp.edge.clone()],
++                adaptors: (
++                    BRepAdaptorSurface::new(&faces[0], false).ok()?,
++                    BRepAdaptorSurface::new(&faces[1], false).ok()?,
++                ),
++                faces: faces.into(),
++            }),
++        }
++    }
++    let curved = |s: &BRepAdaptorSurface| matches!(s.get_type(), SurfaceType::Sphere | SurfaceType::Torus);
++    let needed = rings.iter().any(|r| r.edges.len() > 1 || curved(&r.adaptors.0) || curved(&r.adaptors.1));
++    (needed && rings.iter().all(|r| (r.turn - TAU).abs() < 1e-7 && r.radius > 1e-6)).then_some(rings)
++}
++
++/// The two faces of a ring from its edge, and whether the edge is convex.
++fn sides(input: &Shape, ring: &Ring) -> Option<([Side; 2], bool)> {
++    let p = (ring.circle_radius, 0.0);
++    let (c1, n1) = meridian(&ring.adaptors.0, &ring.center, &ring.axis, p)?;
++    let (c2, n2) = meridian(&ring.adaptors.1, &ring.center, &ring.axis, p)?;
++    // Every piece of the ring must lie on the same two surfaces.
++    for f in &ring.faces[2..] {
++        let s = BRepAdaptorSurface::new(f, false).ok()?;
++        let (c, n) = meridian(&s, &ring.center, &ring.axis, p)?;
++        let same = |c0: &Meridian, n0: Rz| {
++            cross(n, n0).abs() <= 1e-9
++                && match (c, c0) {
++                    (Meridian::Line, Meridian::Line) => true,
++                    (Meridian::Arc { center, radius }, Meridian::Arc { center: c0, radius: r0 }) => {
++                        norm(sub2(center, *c0)) <= 10.0 * TOL && (radius - r0).abs() <= 10.0 * TOL
++                    }
++                    _ => false,
++                }
++        };
++        if !same(&c1, n1) && !same(&c2, n2) {
++            return None;
++        }
++    }
++    if cross(n1, n2).abs() < 1e-4 {
++        return None;
++    }
++    let z = Vec3::from_dir(&ring.axis);
++    let y = z.crossed(&ring.start);
++    let mut clf = SolidClassifier::new(input).ok()?;
++    let eps = (0.02 * ring.circle_radius.min(ring.radius)).clamp(1e-4, 0.05);
++    [0.7_f64, 1.9, 3.3, 5.1].iter().find_map(|t| {
++        let r = ring.start.scaled(t.cos()).added(&y.scaled(t.sin()));
++        let to_3d = |v: Rz| r.scaled(v.0).added(&z.scaled(v.1));
++        let at = ring.center.translated(&r.scaled(ring.circle_radius));
++        let (convex, a, b) = classify_4_sectors(&mut clf, &[at], to_3d(n1), to_3d(n2), eps)?;
++        let to_rz = |v: Vec3| (v.dot(&r), v.dot(&z));
++        let (a, b) = (to_rz(a), to_rz(b));
++        // Into a face the solid's other face falls away at a convex edge and rises at a concave one.
++        let into = |n: Rz, other: Rz| {
++            let t = (-n.1, n.0);
++            if (dot2(t, other) < 0.0) == convex {
++                t
++            } else {
++                scale2(t, -1.0)
++            }
++        };
++        Some(([
++            Side { curve: c1, normal: a, into: into(a, b) },
++            Side { curve: c2, normal: b, into: into(b, a) },
++        ], convex))
++    })
++}
++
++impl Side {
++    /// The face moved by `d` along its outward normal: a point and direction, or a center and radius.
++    fn offset(&self, p: Rz, d: f64) -> Option<Side> {
++        match self.curve {
++            Meridian::Line => Some(*self),
++            Meridian::Arc { center, radius } => {
++                let outward = dot2(self.normal, sub2(p, center)) > 0.0;
++                let radius = if outward { radius + d } else { radius - d };
++                (radius > 1e-6).then_some(Side { curve: Meridian::Arc { center, radius }, ..*self })
++            }
++        }
++    }
++
++    /// The point of the face nearest to `c`, the center of a ball that touches it.
++    fn contact(&self, p: Rz, c: Rz) -> Option<Rz> {
++        match self.curve {
++            Meridian::Line => Some(add2(c, scale2(self.normal, dot2(sub2(p, c), self.normal)))),
++            Meridian::Arc { center, radius } => {
++                let to = normalize2(sub2(c, center)).ok()?;
++                Some(add2(center, scale2(to, radius)))
++            }
++        }
++    }
++
++    /// The outward normal at the point `t` of the face.
++    fn normal_at(&self, p: Rz, t: Rz) -> Rz {
++        match self.curve {
++            Meridian::Line => self.normal,
++            Meridian::Arc { center, radius } => {
++                let n = scale2(sub2(t, center), 1.0 / radius);
++                if dot2(self.normal, sub2(p, center)) > 0.0 {
++                    n
++                } else {
++                    scale2(n, -1.0)
++                }
++            }
++        }
++    }
++}
++
++/// Where the two offset faces meet: up to two points.
++fn meet(p: Rz, a: &Side, b: &Side, d: f64) -> Vec<Rz> {
++    let on = |s: &Side| add2(p, scale2(s.normal, d));
++    let line_circle = |l: &Side, c: Rz, r: f64| {
++        let (q, t) = (on(l), l.into);
++        let m = dot2(sub2(c, q), t);
++        let foot = add2(q, scale2(t, m));
++        let h2 = r * r - norm(sub2(foot, c)).powi(2);
++        if h2 < 0.0 {
++            return Vec::new();
++        }
++        let h = h2.sqrt();
++        vec![add2(foot, scale2(t, h)), sub2(foot, scale2(t, h))]
++    };
++    match (a.curve, b.curve) {
++        (Meridian::Line, Meridian::Line) => {
++            let (qa, qb) = (on(a), on(b));
++            let k = cross(sub2(qb, qa), b.into) / cross(a.into, b.into);
++            vec![add2(qa, scale2(a.into, k))]
++        }
++        (Meridian::Line, Meridian::Arc { center, radius }) => line_circle(a, center, radius),
++        (Meridian::Arc { center, radius }, Meridian::Line) => line_circle(b, center, radius),
++        (Meridian::Arc { center: c1, radius: r1 }, Meridian::Arc { center: c2, radius: r2 }) => {
++            let v = sub2(c2, c1);
++            let l = norm(v);
++            if l < 1e-9 {
++                return Vec::new();
++            }
++            let x = (l * l + r1 * r1 - r2 * r2) / (2.0 * l);
++            let h2 = r1 * r1 - x * x;
++            if h2 < 0.0 {
++                return Vec::new();
++            }
++            let (u, h) = (scale2(v, 1.0 / l), h2.sqrt());
++            let foot = add2(c1, scale2(u, x));
++            vec![add2(foot, (-u.1 * h, u.0 * h)), sub2(foot, (-u.1 * h, u.0 * h))]
++        }
++    }
++}
++
++/// A piece of a profile: a line, or an arc of less than half a turn.
++#[derive(Clone, Copy)]
++struct Piece {
++    from: Rz,
++    to: Rz,
++    arc: Option<(Rz, f64)>,
++}
++
++impl Piece {
++    fn middle(&self) -> Rz {
++        let m = scale2(add2(self.from, self.to), 0.5);
++        match self.arc {
++            None => m,
++            Some((c, r)) => {
++                let to = sub2(m, c);
++                add2(c, scale2(to, r / norm(to)))
++            }
++        }
++    }
++
++    /// The integral of r² dz along the piece.
++    fn moment(&self) -> f64 {
++        let Some((c, r)) = self.arc else {
++            let (a, b) = (self.from.0, self.to.0);
++            return (self.to.1 - self.from.1) * (a * a + a * b + b * b) / 3.0;
++        };
++        let (a, b) = (sub2(self.from, c), sub2(self.to, c));
++        let (t0, dt) = (a.1.atan2(a.0), cross(a, b).atan2(dot2(a, b)));
++        // The integral of (c + r cos t)² r cos t dt.
++        let f = |t: f64| {
++            let (s, k) = t.sin_cos();
++            r * (c.0 * c.0 * s + 2.0 * c.0 * r * (t + s * k) / 2.0 + r * r * (s - s * s * s / 3.0))
++        };
++        f(t0 + dt) - f(t0)
++    }
++}
++
++/// The volume of a closed profile turned about the axis.
++fn turned_volume(profile: &[Piece]) -> f64 {
++    (std::f64::consts::PI * profile.iter().map(Piece::moment).sum::<f64>()).abs()
++}
++
++/// The tool of a ring, its blend face, and the exact volume between the blend and the two faces.
++fn ring_tool(ring: &Ring, sides: &[Side; 2], convex: bool) -> Result<Option<(Shape, Shape, f64)>> {
++    let p = (ring.circle_radius, 0.0);
++    let r = ring.radius;
++    // The ball rolls inside the solid along a convex edge and outside it along a concave one.
++    let d = if convex { -r } else { r };
++    let [a, b] = sides;
++    let (Some(oa), Some(ob)) = (a.offset(p, d), b.offset(p, d)) else {
++        return Ok(None);
++    };
++    let touches = |c: &Rz| {
++        let (ta, tb) = (a.contact(p, *c)?, b.contact(p, *c)?);
++        let ahead = |s: &Side, t: Rz| dot2(sub2(t, p), s.into) > 1e-6;
++        let fits = (norm(sub2(ta, *c)) - r).abs() < 1e-6 * r.max(1.0) && (norm(sub2(tb, *c)) - r).abs() < 1e-6 * r.max(1.0);
++        (ahead(a, ta) && ahead(b, tb) && fits && ta.0 > 1e-6 && tb.0 > 1e-6).then_some((*c, ta, tb))
++    };
++    let near = |c: &Rz| norm(sub2(*c, p));
++    let Some((c, ta, tb)) = meet(p, &oa, &ob, d)
++        .iter()
++        .filter_map(touches)
++        .min_by(|x, y| near(&x.0).total_cmp(&near(&y.0)))
++    else {
++        return Ok(None);
++    };
++
++    let along = |s: &Side, from: Rz, to: Rz| Piece {
++        from,
++        to,
++        arc: match s.curve {
++            Meridian::Line => None,
++            Meridian::Arc { center, radius } => Some((center, radius)),
++        },
++    };
++    let blend = Piece { from: tb, to: ta, arc: Some((c, r)) };
++    let volume = turned_volume(&[along(a, ta, p), along(b, p, tb), blend]);
++
++    // The tool goes on past the two faces by a margin, so that it meets the solid in the two circles alone.
++    let m = (0.1 * norm(sub2(ta, p)).min(norm(sub2(tb, p)))).min(0.05 * r);
++    let m = if convex { m } else { -m };
++    let out = |s: &Side, t: Rz| add2(t, scale2(s.normal_at(p, t), m));
++    let shifted = |s: &Side| s.offset(p, m);
++    let (Some(sa), Some(sb)) = (shifted(a), shifted(b)) else {
++        return Ok(None);
++    };
++    let tip = add2(p, scale2(normalize2(add2(a.normal, b.normal))?, m));
++    let line = |from: Rz, to: Rz| Piece { from, to, arc: None };
++    let (pa, ca, cb, pb) = (out(a, ta), out(a, p), out(b, p), out(b, tb));
++    let mut profile = vec![
++        line(ta, pa),
++        along(&sa, pa, ca),
++        line(ca, tip),
++        line(tip, cb),
++        along(&sb, cb, pb),
++        line(pb, tb),
++        blend,
++    ];
++    if profile.iter().any(|q| q.from.0 <= 1e-6 || q.middle().0 <= 1e-6) {
++        return Ok(None);
++    }
++    let outline: Vec<Rz> = profile.iter().flat_map(|q| [q.from, q.middle()]).collect();
++    let mut blend_at = profile.len() - 1;
++    if polygon_signed_area(&outline) < 0.0 {
++        profile.reverse();
++        for q in &mut profile {
++            std::mem::swap(&mut q.from, &mut q.to);
++        }
++        blend_at = 0;
++    }
++
++    // X away from the axis and Y along it.
++    let z = Vec3::from_dir(&ring.axis);
++    let pos = Ax3::new(ring.center, Dir::from_vec(ring.start.crossed(&z))?, Dir::from_vec(ring.start)?)?;
++    let (x, y) = (Vec3::from_dir(pos.x_direction()), Vec3::from_dir(pos.y_direction()));
++    let bb = BRepBuilder;
++    let face = bb.make_face(Some(Arc::new(Surface::Plane(Plane::new(pos)))), TOL);
++    let vertices: Vec<Vertex> = profile.iter().map(|q| bb.make_vertex(&from_2d(&ring.center, &x, &y, q.from), TOL)).collect();
++    let wire = bb.make_wire();
++    let mut blend_edge = None;
++    for (i, q) in profile.iter().enumerate() {
++        let (v1, v2) = (&vertices[i], &vertices[(i + 1) % profile.len()]);
++        let e = match q.arc {
++            None => make_line_edge_on_plane(&bb, v1, v2, &face, &pos)?,
++            Some((c, r)) => make_arc_edge_on_plane(&bb, v1, v2, q.from, q.middle(), q.to, c, r, &face, &pos)?,
++        };
++        bb.add(&wire, &e)?;
++        if i == blend_at {
++            blend_edge = Some(e);
++        }
++    }
++    wire.set_closed(true);
++    bb.add(&face, &wire)?;
++    occt_prim::builder::update_face(&face);
++    let revol = MakeRevol::full(face.as_shape(), &Ax1::new(ring.center, ring.axis), true)
++        .map_err(|e| Error::Message(e.to_string()))?;
++    let blend_face = blend_edge.and_then(|e| revol.generated(e.as_shape()).into_iter().next());
++    let Some(blend_face) = blend_face else {
++        return Ok(None);
++    };
++    let tool = revol.shape().clone();
++    let tool = if shape_volume(&tool) < 0.0 { tool.reversed() } else { tool };
++    Ok(Some((tool, blend_face, volume)))
++}
++
++/// Rounds the edges `specs` when they make up whole rings between turned faces; None leaves them to the general
++/// builder.
++pub(crate) fn try_build_axisymmetric_fillet(
++    input: &Shape,
++    specs: &[FilletEdgeSpec],
++) -> Result<Option<(Shape, FilletHistory)>> {
++    let Some(rings) = rings(input, specs) else {
++        return Ok(None);
++    };
++    let mut tools = Vec::new();
++    for ring in &rings {
++        let Some((sides, convex)) = sides(input, ring) else {
++            return Ok(None);
++        };
++        let Some(tool) = ring_tool(ring, &sides, convex)? else {
++            return Ok(None);
++        };
++        tools.push((ring, convex, tool));
++    }
++
++    let (mut current, baked) = bake_non_identity_locations(&unwrap_single_solid(input.clone())?)?;
++    let mut generated: Vec<(Shape, Vec<Shape>)> = Vec::new();
++    let mut modified: Vec<(Shape, Vec<Shape>)> = Vec::new();
++    for f in rings.iter().flat_map(|r| &r.faces) {
++        if modified.iter().any(|(s, _)| s.is_same(f.as_shape())) {
++            continue;
++        }
++        let now = baked.seek(&f.as_shape().oriented(Orientation::Forward)).cloned();
++        modified.push((f.as_shape().clone(), vec![now.unwrap_or_else(|| f.as_shape().clone())]));
++    }
++    for (ring, convex, (tool, blend, volume)) in tools {
++        let before = shape_volume(&current);
++        // The two operations have one set of methods and no common type.
++        macro_rules! apply {
++            ($op:expr) => {{
++                let op = $op;
++                if !op.is_done() || op.has_errors() || op.shape().is_null() {
++                    return Ok(None);
++                }
++                for (_, shapes) in generated.iter_mut().chain(&mut modified) {
++                    advance_history_shapes(shapes, |s| op.modified(s).to_vec(), |s| op.is_deleted(s));
++                }
++                let mut faces = vec![blend];
++                advance_history_shapes(&mut faces, |s| op.modified(s).to_vec(), |s| op.is_deleted(s));
++                (op.shape().clone(), faces)
++            }};
++        }
++        let (next, faces) =
++            if convex { apply!(Cut::new(current.clone(), tool)) } else { apply!(Fuse::new(current.clone(), tool)) };
++        let Ok(next) = unwrap_single_solid(next) else {
++            return Ok(None);
++        };
++        let change = shape_volume(&next) - before;
++        let expected = if convex { -volume } else { volume };
++        if (change - expected).abs() > 1e-4 * volume + 1e-7 * before.abs() {
++            return Ok(None);
++        }
++        generated.extend(ring.edges.iter().map(|e| (e.as_shape().clone(), faces.clone())));
++        current = next;
++    }
++    Ok(finish(current, generated, modified).ok())
++}
+diff --git a/crates/occt-fillet/src/chfi3d/general_builder.rs b/crates/occt-fillet/src/chfi3d/general_builder.rs
+index 2a09154..eba6824 100644
+--- a/crates/occt-fillet/src/chfi3d/general_builder.rs
++++ b/crates/occt-fillet/src/chfi3d/general_builder.rs
+@@ -315,14 +315,14 @@ struct PreparedSpec {
+ }
+ 
+ /// Compute signed volume of a closed shape.
+-fn shape_volume(s: &Shape) -> f64 {
++pub(crate) fn shape_volume(s: &Shape) -> f64 {
+     brep_gprop::volume_properties(s, false, false)
+         .map(|g| g.mass())
+         .unwrap_or(0.0)
+ }
+ 
+ /// Unwrap a single-solid Compound returned by `occt_bop` into its Solid.
+-fn unwrap_single_solid(s: Shape) -> Result<Shape> {
++pub(crate) fn unwrap_single_solid(s: Shape) -> Result<Shape> {
+     if s.is_null() {
+         return Err(Error::NotDone("boolean operation returned null shape"));
+     }
+@@ -360,7 +360,7 @@ fn classify_pnt(clf: &mut SolidClassifier, p: &Pnt) -> State {
+ /// Determines with certainty:
+ /// - `is_convex`: `true` if 1 sector is `In` & 3 are `Out`; `false` if 3 are `In` & 1 is `Out`.
+ /// - `(n_a, n_b)`: exact outward unit normals (with signs fixed from the probe).
+-fn classify_4_sectors(
++pub(crate) fn classify_4_sectors(
+     clf: &mut SolidClassifier,
+     anchors: &[Pnt],
+     u_a: Vec3,
+@@ -424,32 +424,32 @@ fn classify_4_sectors(
+ 
+ /// Map a 2D `(u, v)` coordinate back to 3D on `(origin, x_dir, y_dir)`.
+ #[inline]
+-fn from_2d(origin: &Pnt, x_dir: &Vec3, y_dir: &Vec3, uv: (f64, f64)) -> Pnt {
++pub(crate) fn from_2d(origin: &Pnt, x_dir: &Vec3, y_dir: &Vec3, uv: (f64, f64)) -> Pnt {
+     origin.translated(&x_dir.scaled(uv.0).added(&y_dir.scaled(uv.1)))
+ }
+ 
+ #[inline]
+-fn add2(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
++pub(crate) fn add2(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+     (a.0 + b.0, a.1 + b.1)
+ }
+ 
+ #[inline]
+-fn sub2(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
++pub(crate) fn sub2(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+     (a.0 - b.0, a.1 - b.1)
+ }
+ 
+ #[inline]
+-fn scale2(a: (f64, f64), s: f64) -> (f64, f64) {
++pub(crate) fn scale2(a: (f64, f64), s: f64) -> (f64, f64) {
+     (a.0 * s, a.1 * s)
+ }
+ 
+ #[inline]
+-fn dot2(a: (f64, f64), b: (f64, f64)) -> f64 {
++pub(crate) fn dot2(a: (f64, f64), b: (f64, f64)) -> f64 {
+     a.0 * b.0 + a.1 * b.1
+ }
+ 
+ #[inline]
+-fn normalize2(a: (f64, f64)) -> Result<(f64, f64)> {
++pub(crate) fn normalize2(a: (f64, f64)) -> Result<(f64, f64)> {
+     let m = a.0.hypot(a.1);
+     if m < 1e-12 {
+         return Err(Error::Construction("zero 2D vector"));
+@@ -458,7 +458,7 @@ fn normalize2(a: (f64, f64)) -> Result<(f64, f64)> {
+ }
+ 
+ /// Signed area of a 2D polygon (positive for CCW).
+-fn polygon_signed_area(pts: &[(f64, f64)]) -> f64 {
++pub(crate) fn polygon_signed_area(pts: &[(f64, f64)]) -> f64 {
+     let mut sum = 0.0;
+     let n = pts.len();
+     for i in 0..n {
+@@ -469,7 +469,7 @@ fn polygon_signed_area(pts: &[(f64, f64)]) -> f64 {
+ }
+ 
+ /// Create a straight line edge between two existing vertices with exact 3D Line curve and 2D pcurve on `face`.
+-fn make_line_edge_on_plane(
++pub(crate) fn make_line_edge_on_plane(
+     bb: &BRepBuilder,
+     v1: &Vertex,
+     v2: &Vertex,
+@@ -511,7 +511,7 @@ fn make_line_edge_on_plane(
+ ///
+ /// Always builds a positively-oriented (CCW) 3D `Circle` and 2D `Circle2d`, returning the edge
+ /// oriented `Forward` (if arc goes CCW from `v_start` to `v_end`) or `Reversed` (if CW).
+-fn make_arc_edge_on_plane(
++pub(crate) fn make_arc_edge_on_plane(
+     bb: &BRepBuilder,
+     v_start: &Vertex,
+     v_end: &Vertex,
+@@ -3184,7 +3184,7 @@ fn build_step_tool(
+ }
+ 
+ /// Update tracked history faces across a Boolean operation (Cut or Fuse).
+-fn advance_history_shapes(
++pub(crate) fn advance_history_shapes(
+     tracked: &mut Vec<Shape>,
+     modified_fn: impl Fn(&Shape) -> Vec<Shape>,
+     is_deleted_fn: impl Fn(&Shape) -> bool,
+@@ -3210,7 +3210,7 @@ fn advance_history_shapes(
+ /// This decouples prisms created with `MakePrism(..., copy = false)` whose top and bottom
+ /// caps share one `TShape` with different `Location` translations, so `occt_bop` always
+ /// sees distinct identity-location faces and edges.
+-fn bake_non_identity_locations(s: &Shape) -> Result<(Shape, IndexedDataMapOfShape<Shape>)> {
++pub(crate) fn bake_non_identity_locations(s: &Shape) -> Result<(Shape, IndexedDataMapOfShape<Shape>)> {
+     let mut has_loc = !s.location().is_identity();
+     if !has_loc {
+         let mut ex = occt_topo::Explorer::find(s, ShapeEnum::Face);
+@@ -5393,6 +5393,15 @@ fn run_general_ops(
+         }
+     }
+ 
++    finish(current, gen_tracks, mod_tracks)
++}
++
++/// Checks the finished solid and records what became of the edges and faces.
++pub(crate) fn finish(
++    current: Shape,
++    gen_tracks: Vec<(Shape, Vec<Shape>)>,
++    mod_tracks: Vec<(Shape, Vec<Shape>)>,
++) -> Result<(Shape, FilletHistory)> {
+     // Final validity verification so we never silently return a corrupted solid.
+     // Note: `occt_check` returns `NotImplemented` for `Geom2dInt` self-intersection checks on
+     // free-form BSpline pcurves when `geom_controls = true`; in that case fall back to
+diff --git a/crates/occt-fillet/src/chfi3d/mod.rs b/crates/occt-fillet/src/chfi3d/mod.rs
+index ee59801..8e666f3 100644
+--- a/crates/occt-fillet/src/chfi3d/mod.rs
++++ b/crates/occt-fillet/src/chfi3d/mod.rs
+@@ -14,6 +14,7 @@
+ //! - `ChFi3d_SearchSing.{hxx,cxx}`
+ 
+ pub(crate) mod axisym_chamfer;
++pub(crate) mod axisym_fillet;
+ pub mod builder;
+ pub mod ch_builder;
+ pub mod fil_builder;
+diff --git a/crates/occt-fillet/src/chfi3d/solid_builder.rs b/crates/occt-fillet/src/chfi3d/solid_builder.rs
+index 40be6bd..5c8ec06 100644
+--- a/crates/occt-fillet/src/chfi3d/solid_builder.rs
++++ b/crates/occt-fillet/src/chfi3d/solid_builder.rs
+@@ -3136,14 +3136,21 @@ fn try_build_sphere_plane_fillet(
+     // Find true outward normal of `pf` inside `input` (accounting for solid shell orientation).
+     let s_vol = if shape_volume(input) >= 0.0 { 1.0 } else { -1.0 };
+     let mut pf_ori = Orientation::Forward;
++    let mut sf_ori = Orientation::Forward;
+     let mut ex_f = occt_topo::Explorer::find(input, ShapeEnum::Face);
+     while ex_f.more() {
+         if ex_f.current().is_same(pf.as_shape()) {
+             pf_ori = ex_f.current().orientation();
+-            break;
++        }
++        if ex_f.current().is_same(sf.as_shape()) {
++            sf_ori = ex_f.current().orientation();
+         }
+         ex_f.next();
+     }
++    // A dimple: the solid is outside the sphere.
++    if (s_vol > 0.0) == ((sf_ori == Orientation::Reversed) == sph_ax3.direct()) {
++        return Ok(None);
++    }
+     let (Some(pf_hs), pf_loc) = brep_tool::surface(&pf) else {
+         return Ok(None);
+     };
+@@ -3556,7 +3563,12 @@ pub fn build_fillet(input: &Shape, specs: &[FilletEdgeSpec]) -> Result<(Shape, F
+         }
+     }
+ 
+-    // 4. General analytical solid fillet builder fallback (arbitrary solids, planar-planar &
++    // 4. Whole rings between coaxial turned faces, with a sphere or torus or split round the circle.
++    if let Some(res) = crate::chfi3d::axisym_fillet::try_build_axisymmetric_fillet(input, specs)? {
++        return Ok(res);
++    }
++
++    // 5. General analytical solid fillet builder fallback (arbitrary solids, planar-planar &
+     //    plane-cylinder convex/concave edges, multi-edge & connected corners).
+     crate::chfi3d::general_builder::build_general_fillet(input, specs)
+ }
+diff --git a/crates/occt-fillet/tests/ring_fillets.rs b/crates/occt-fillet/tests/ring_fillets.rs
+new file mode 100644
+index 0000000..a76d3e1
+--- /dev/null
++++ b/crates/occt-fillet/tests/ring_fillets.rs
+@@ -0,0 +1,273 @@
++// Licensed under LGPL-2.1-only WITH OCCT-exception-1.0
++
++//! Rounds along whole circles beside spheres and toruses, against volumes integrated from the exact profiles.
++
++use occt_bop::{Common, Cut, Fuse};
++use occt_brepadaptor::BRepAdaptorCurve;
++use occt_check::Analyzer;
++use occt_fillet::MakeFillet;
++use occt_gp::{Ax2, Dir, Pnt};
++use occt_gprop::brep_gprop;
++use occt_prim::api::{MakeBox, MakeOneAxis};
++use occt_topo::brep::tool as bt;
++use occt_topo::{Edge, Explorer, MapOfShape, Shape, ShapeEnum};
++use std::f64::consts::PI;
++
++fn explore(s: &Shape, t: ShapeEnum) -> Vec<Shape> {
++    let mut found = Vec::new();
++    let mut ex = Explorer::find(s, t);
++    while ex.more() {
++        found.push(ex.current().clone());
++        ex.next();
++    }
++    found
++}
++
++fn at(z: f64) -> Ax2 {
++    Ax2::from_pnt_dir(Pnt::new(0., 0., z), Dir::DZ)
++}
++
++fn block(lo: [f64; 3], hi: [f64; 3]) -> Shape {
++    let [lo, hi] = [lo, hi].map(|p| Pnt::new(p[0], p[1], p[2]));
++    MakeBox::from_corners(&lo, &hi).solid().unwrap().into_shape()
++}
++
++fn cylinder(z: f64, r: f64, h: f64) -> Shape {
++    MakeOneAxis::cylinder_axes(at(z), r, h).solid().unwrap().into_shape()
++}
++
++fn ball(z: f64, r: f64) -> Shape {
++    MakeOneAxis::sphere_center(Pnt::new(0., 0., z), r).solid().unwrap().into_shape()
++}
++
++fn ring(r1: f64, r2: f64) -> Shape {
++    MakeOneAxis::torus_axes(at(0.), r1, r2).solid().unwrap().into_shape()
++}
++
++fn cut(a: &Shape, b: &Shape) -> Shape {
++    let mut op = Cut::new(a.clone(), b.clone());
++    op.build();
++    assert!(op.is_done());
++    op.shape().clone()
++}
++
++fn fuse(a: &Shape, b: &Shape) -> Shape {
++    let mut op = Fuse::new(a.clone(), b.clone());
++    op.build();
++    assert!(op.is_done());
++    op.shape().clone()
++}
++
++fn common(a: &Shape, b: &Shape) -> Shape {
++    let mut op = Common::new(a.clone(), b.clone());
++    op.build();
++    assert!(op.is_done());
++    op.shape().clone()
++}
++
++/// Asserts that `s` is valid, with the given volume and number of faces.
++#[track_caller]
++fn check(s: &Shape, volume: f64, faces: usize) {
++    assert!(Analyzer::new(s, true).unwrap().is_valid(s).unwrap(), "not valid");
++    let v = brep_gprop::volume_properties(s, false, false).unwrap().mass();
++    assert!((v - volume).abs() < 1e-6 * volume, "volume {v}, not {volume}");
++    assert_eq!(explore(s, ShapeEnum::Face).len(), faces, "faces");
++}
++
++/// `s` with the edges rounded that have a middle point at the height `z` and one of the distances `rho` from the
++/// z axis.
++fn rounded(s: &Shape, r: f64, z: f64, rho: &[f64]) -> Shape {
++    let mut op = MakeFillet::new(s.clone());
++    let mut seen = MapOfShape::new();
++    for e in explore(s, ShapeEnum::Edge) {
++        let edge = Edge::try_from(e.clone()).unwrap();
++        if bt::degenerated(&edge) || !seen.add(&e) {
++            continue;
++        }
++        let c = BRepAdaptorCurve::new(&edge).unwrap();
++        let m = c.d0((c.first_parameter() + c.last_parameter()) / 2.).unwrap();
++        if (m.z() - z).abs() < 1e-7 && rho.iter().any(|r| (m.x().hypot(m.y()) - r).abs() < 1e-7) {
++            op.add_radius(r, &edge);
++        }
++    }
++    op.build();
++    assert!(op.is_done(), "{:?}", op.last_error());
++    op.shape().unwrap().clone()
++}
++
++/// Simpson's rule.
++fn integral(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
++    let n = 2000;
++    let h = (b - a) / n as f64;
++    let inner: f64 = (1..n).map(|i| f(a + h * i as f64) * if i % 2 == 1 { 4. } else { 2. }).sum();
++    (f(a) + inner + f(b)) * h / 3.
++}
++
++/// The integral over the height of `g` of the half-width of a half disc of radius `big` whose corners are rounded
++/// to the radius `r`.
++fn over_rounded_half_disc(big: f64, r: f64, g: impl Fn(f64) -> f64) -> f64 {
++    let center = ((big - r).powi(2) - r * r).sqrt();
++    let contact = r * big / (big - r);
++    let round = |t: f64| g(center + r * t.sin()) * r * t.sin();
++    // Both heights by an angle, so that nothing has a vertical tangent.
++    let disc = |t: f64| g(big * t.cos()) * big * t.cos();
++    integral(round, 0., (1. - contact / r).acos()) + integral(disc, (contact / big).asin(), PI / 2.)
++}
++
++#[test]
++fn rim_of_a_hemisphere() {
++    let s = cut(&ball(0., 5.), &block([-6., -6., -6.], [6., 6., 0.]));
++    check(&rounded(&s, 1., 0., &[5.]), over_rounded_half_disc(5., 1., |x| PI * x * x), 3);
++}
++
++#[test]
++fn rims_of_a_half_torus() {
++    let s = common(&ring(6., 2.), &block([-10., -10., 0.], [10., 10., 5.]));
++    let both = over_rounded_half_disc(2., 0.5, |x| 24. * PI * x);
++    check(&rounded(&s, 0.5, 0., &[4., 8.]), both, 4);
++}
++
++/// A round that fills: the angle between a plate and the ball on it.
++#[test]
++fn root_of_a_ball_on_a_plate() {
++    let s = fuse(&cylinder(-2., 6., 2.), &cut(&ball(3., 4.), &block([-9., -9., -9.], [9., 9., 0.])));
++    let r = 0.5_f64;
++    // The round's center is r above the plate and 4 + r from the ball's.
++    let center = ((4. + r) * (4. + r) - (3. - r) * (3. - r)).sqrt();
++    let contact = r + (3. - r) * r / (4. + r);
++    let below = (1. - contact / r).acos();
++    let filled = integral(
++        |t| {
++            let z = r - r * t.cos();
++            PI * ((center - r * t.sin()).powi(2) - (16. - (z - 3.).powi(2))) * r * t.sin()
++        },
++        0.,
++        below,
++    );
++    let cap = PI * 4. / 3. * 64. - PI * (12. - 1.) / 3.;
++    check(&rounded(&s, r, 0., &[7f64.sqrt()]), 72. * PI + cap + filled, 5);
++}
++
++/// A face of revolution in the half-plane through the axis, as (distance from the axis, height).
++#[derive(Clone, Copy)]
++enum Profile {
++    Plane(f64),
++    Cylinder(f64),
++    /// Of a sphere or torus: the center and the radius.
++    Arc([f64; 2], f64),
++}
++
++impl Profile {
++    /// The nearest point of the profile, and the distance: positive above, farther out, or outside the arc.
++    fn foot(self, p: [f64; 2]) -> ([f64; 2], f64) {
++        match self {
++            Profile::Plane(z) => ([p[0], z], p[1] - z),
++            Profile::Cylinder(r) => ([r, p[1]], p[0] - r),
++            Profile::Arc(c, r) => {
++                let away = [p[0] - c[0], p[1] - c[1]];
++                let l = away[0].hypot(away[1]);
++                ([c[0] + away[0] * r / l, c[1] + away[1] * r / l], l - r)
++            }
++        }
++    }
++
++    /// Points on the way from `a` to `b`.
++    fn way(self, a: [f64; 2], b: [f64; 2]) -> Vec<[f64; 2]> {
++        let n = 20_000;
++        let on = |t: f64| match self {
++            Profile::Arc(c, r) => {
++                let [from, to] = [a, b].map(|p| (p[1] - c[1]).atan2(p[0] - c[0]));
++                let turn = (to - from + 3. * PI).rem_euclid(2. * PI) - PI;
++                [c[0] + r * (from + turn * t).cos(), c[1] + r * (from + turn * t).sin()]
++            }
++            _ => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
++        };
++        (0..n).map(|k| on(k as f64 / n as f64)).collect()
++    }
++}
++
++/// The volume between the ring `p`, where two faces meet, and the round of radius `r` beside it. The ball rolls on the
++/// positive or the negative `sides` of the faces.
++fn between(p: [f64; 2], faces: [Profile; 2], sides: [f64; 2], r: f64) -> f64 {
++    let off = |q: [f64; 2]| [0, 1].map(|i| faces[i].foot(q).1 - sides[i] * r);
++    let ball = (0..16).map(|k| k as f64 * PI / 8.).find_map(|a| {
++        let mut c = [p[0] + r * a.cos(), p[1] + r * a.sin()];
++        for _ in 0..50 {
++            let (h, f) = (1e-6, off(c));
++            let [x, y] = [off([c[0] + h, c[1]]), off([c[0], c[1] + h])].map(|g| [(g[0] - f[0]) / h, (g[1] - f[1]) / h]);
++            let d = x[0] * y[1] - y[0] * x[1];
++            c = [c[0] - (f[0] * y[1] - f[1] * y[0]) / d, c[1] - (f[1] * x[0] - f[0] * x[1]) / d];
++        }
++        let near = (c[0] - p[0]).hypot(c[1] - p[1]) < 6. * r;
++        (near && off(c).iter().all(|f| f.abs() < 1e-10)).then_some(c)
++    });
++    let ball = ball.expect("no ball touches both faces");
++    let [a, b] = faces.map(|f| f.foot(ball).0);
++    let outline = [faces[0].way(p, a), Profile::Arc(ball, r).way(a, b), faces[1].way(b, p)].concat();
++    let turned = |k: usize| {
++        let (p, q) = (outline[k], outline[(k + 1) % outline.len()]);
++        (p[0] * q[1] - q[0] * p[1]) * (p[0] + q[0]) * PI / 3.
++    };
++    (0..outline.len()).map(turned).sum::<f64>().abs()
++}
++
++/// Rounds the ring of `s` at `p` with every radius. A round where the solid sticks out takes something away (-1),
++/// one in an inner corner adds something (1).
++#[track_caller]
++fn rounds(s: &Shape, p: [f64; 2], faces: [Profile; 2], sides: [f64; 2], change: f64, radii: &[f64]) {
++    let volume = |s: &Shape| brep_gprop::volume_properties_eps(s, 1e-10, false, false).unwrap().0.mass();
++    let count = explore(s, ShapeEnum::Face).len() + 1;
++    for &r in radii {
++        let round = rounded(s, r, p[1], &[p[0]]);
++        assert!(Analyzer::new(&round, true).unwrap().is_valid(&round).unwrap(), "radius {r}: not valid");
++        let (got, wanted) = (volume(&round) - volume(s), change * between(p, faces, sides, r));
++        assert!((got - wanted).abs() < 1e-6 * wanted.abs(), "radius {r}: the volume changes by {got}, not {wanted}");
++        assert_eq!(explore(&round, ShapeEnum::Face).len(), count, "radius {r}: faces");
++    }
++}
++
++fn plate() -> Shape {
++    cylinder(-4., 12., 4.)
++}
++
++#[test]
++fn rim_of_a_dimple() {
++    let s = cut(&plate(), &ball(2., 3.));
++    rounds(&s, [5f64.sqrt(), 0.], [Profile::Plane(0.), Profile::Arc([0., 2.], 3.)], [-1., 1.], -1., &[0.1, 0.5, 1.]);
++}
++
++#[test]
++fn neck_of_a_ball_on_a_post() {
++    let s = fuse(&cylinder(-8., 2., 8.), &ball(3., 4.));
++    let z = 3. - 12f64.sqrt();
++    rounds(&s, [2., z], [Profile::Cylinder(2.), Profile::Arc([0., 3.], 4.)], [1., 1.], 1., &[0.2, 0.5, 1.]);
++}
++
++#[test]
++fn shoulder_of_a_dome() {
++    let s = common(&cylinder(-4., 3., 20.), &ball(0., 5.));
++    rounds(&s, [3., 4.], [Profile::Cylinder(3.), Profile::Arc([0., 0.], 5.)], [-1., -1.], -1., &[0.2, 0.5, 1.]);
++}
++
++#[test]
++fn both_sides_of_a_torus_on_a_plate() {
++    let upper = common(&ring(6., 2.), &block([-10., -10., 0.], [10., 10., 5.]));
++    let s = fuse(&plate(), &upper);
++    for rho in [4., 8.] {
++        rounds(&s, [rho, 0.], [Profile::Plane(0.), Profile::Arc([6., 0.], 2.)], [1., 1.], 1., &[0.2, 0.5, 1.]);
++    }
++}
++
++#[test]
++fn both_sides_of_a_groove() {
++    let s = cut(&plate(), &ring(6., 2.));
++    for rho in [4., 8.] {
++        rounds(&s, [rho, 0.], [Profile::Plane(0.), Profile::Arc([6., 0.], 2.)], [-1., 1.], -1., &[0.2, 0.5, 1.]);
++    }
++}
++
++#[test]
++fn rim_of_a_groove_round_a_shaft() {
++    let s = cut(&cylinder(-6., 5., 12.), &ring(5., 1.));
++    rounds(&s, [5., 1.], [Profile::Cylinder(5.), Profile::Arc([5., 0.], 1.)], [-1., 1.], -1., &[0.1, 0.3]);
++}
+diff --git a/docs/occt-fillet.md b/docs/occt-fillet.md
+index eb651f2..96c9385 100644
+--- a/docs/occt-fillet.md
++++ b/docs/occt-fillet.md
+@@ -98,6 +98,7 @@ Single-threaded, identical inputs, best of 5 runs (`oracle/fillet_bench.cpp` at
+ 
+ ## 11. Not ported & gaps/follow-ups
+ 
++- **Whole rings** (`chfi3d/axisym_fillet.rs`, not a port): constant-radius fillets of full circles between coaxial planes, cylinders, cones, spheres and toruses are built exactly, as a revolved tool cut from or fused to the solid. The change of volume is checked against the exact profile; otherwise the general builder takes over. Used when a sphere or torus is involved, or the circle is split. Tests: `tests/ring_fillets.rs`.
+ - **Not ported**: `BRepFilletAPI_MakeFillet2d` (2D planar wire fillets); full `TopOpeBRepDS`/`TopOpeBRepBuild` arbitrary curved freeform fillet reconstruction (requires freeform spine walking + general surface-surface trimming/sewing across multi-stripe corners).
+ - **Follow-ups**:
+   - Generalize `solid_builder.rs` for non-axis-aligned boxes/prisms, arbitrary multi-edge variable-radius chains, and cone/torus/sphere adjacent edges using `BRepBlend::Walking` + `AppSurface`.
+-- 
+2.53.0
+

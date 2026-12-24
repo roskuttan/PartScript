@@ -1,0 +1,12 @@
+# Counts tokens of the same parts written in kern-script, CadQuery and OpenSCAD.
+# Not part of the workspace, so the tokenizer never becomes a dependency of the program.
+[package]
+name = "tokens"
+version = "0.0.1"
+edition = "2024"
+
+[dependencies]
+tiktoken-rs = "0.7"
+kern-script = { path = "../../crates/kern-script" }
+
+[workspace]

@@ -1,0 +1,5 @@
+c=cylinder(9.8,8)
+c.chamfer(1,top,bottom)
+b=ngon(6,across=17).extrude(8)&c
+b.hole(8.5,csink=[10.5,90])
+export(b,"nut.step")

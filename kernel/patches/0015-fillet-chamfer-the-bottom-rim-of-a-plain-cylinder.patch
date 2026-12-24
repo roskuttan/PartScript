@@ -1,0 +1,195 @@
+From 6abb0164cb5e282089d0d7d62008dd600a83cc82 Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 07:43:45 +0530
+Subject: [PATCH 15/17] fillet: chamfer the bottom rim of a plain cylinder
+
+The cone at the bottom rim was built on the reversed axis of the cylinder.
+That mirrors its u, while the pcurves of the circles and of the seam were
+written for the cylinder's u: the result had an unorientable shell and
+curves off their surface. Build both cones on the cylinder's own axes and
+let the half angle and v change sign instead.
+
+Test: chamfers with one and two distances and up to a point, and fillets,
+of the top, the bottom and both rims of a tilted cylinder, valid and with
+the exact volume.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../occt-fillet/src/chfi3d/solid_builder.rs   |  30 ++---
+ .../occt-fillet/tests/cylinder_rim_chamfer.rs | 116 ++++++++++++++++++
+ 2 files changed, 124 insertions(+), 22 deletions(-)
+ create mode 100644 crates/occt-fillet/tests/cylinder_rim_chamfer.rs
+
+diff --git a/crates/occt-fillet/src/chfi3d/solid_builder.rs b/crates/occt-fillet/src/chfi3d/solid_builder.rs
+index 5c8ec06..bb2c039 100644
+--- a/crates/occt-fillet/src/chfi3d/solid_builder.rs
++++ b/crates/occt-fillet/src/chfi3d/solid_builder.rs
+@@ -2240,14 +2240,10 @@ fn build_cylinder_rim(
+                 // Exact pointed cone chamfer from `r = cyl.radius` at `z_edge` to apex at `z_disk`.
+                 let semi_ang = (cyl.radius / d_h).atan();
+                 let c_cone = orig.translated(&Vec3::from_dir(&zdir).scaled(z_edge));
+-                let cone_ax3 = if is_top {
+-                    Ax3::new(c_cone, zdir, xdir)?
+-                } else {
+-                    Ax3::new(c_cone, zdir.reversed(), xdir)?
+-                };
+-                let v_out = 0.0;
+-                let v_in = d_h / occt_libm::cos(semi_ang);
+-                let cone = ConicalSurface::new(cone_ax3, -semi_ang, cyl.radius)?;
++                let slant = d_h / occt_libm::cos(semi_ang);
++                // Both cones use the cylinder's axes, so that `u` runs along the circles.
++                let (ang, v_out, v_in) = if is_top { (-semi_ang, 0.0, slant) } else { (semi_ang, 0.0, -slant) };
++                let cone = ConicalSurface::new(Ax3::new(c_cone, zdir, xdir)?, ang, cyl.radius)?;
+                 let hs_cone = Arc::new(Surface::Cone(cone));
+                 let (ia, ib) = if is_top { (iv_outer, iv_apex) } else { (iv_apex, iv_outer) };
+                 let e_seam = mb.line_edge(ia, ib)?;
+@@ -2338,20 +2334,10 @@ fn build_cylinder_rim(
+             // Exact frustum cone chamfer!
+             let semi_ang = (d_rad / d_h).atan();
+             let c_cone = orig.translated(&Vec3::from_dir(&zdir).scaled(z_edge));
+-            let (cone_ax3, v_out, v_in) = if is_top {
+-                (
+-                    Ax3::new(c_cone, zdir, xdir)?,
+-                    0.0,
+-                    d_h / occt_libm::cos(semi_ang),
+-                )
+-            } else {
+-                (
+-                    Ax3::new(c_cone, zdir.reversed(), xdir)?,
+-                    0.0,
+-                    d_h / occt_libm::cos(semi_ang),
+-                )
+-            };
+-            let cone = ConicalSurface::new(cone_ax3, -semi_ang, cyl.radius)?;
++            let slant = d_h / occt_libm::cos(semi_ang);
++            // Both cones use the cylinder's axes, so that `u` runs along the circles.
++            let (ang, v_out, v_in) = if is_top { (-semi_ang, 0.0, slant) } else { (semi_ang, 0.0, -slant) };
++            let cone = ConicalSurface::new(Ax3::new(c_cone, zdir, xdir)?, ang, cyl.radius)?;
+             let hs_cone = Arc::new(Surface::Cone(cone));
+             let (ia, ib) = if is_top { (iv_outer, iv_inner) } else { (iv_inner, iv_outer) };
+             let e_seam = mb.line_edge(ia, ib)?;
+diff --git a/crates/occt-fillet/tests/cylinder_rim_chamfer.rs b/crates/occt-fillet/tests/cylinder_rim_chamfer.rs
+new file mode 100644
+index 0000000..5f6537d
+--- /dev/null
++++ b/crates/occt-fillet/tests/cylinder_rim_chamfer.rs
+@@ -0,0 +1,116 @@
++// Copyright (c) 1999-2026 Open CASCADE SAS
++//
++// This file is part of occt-rs, a port of Open CASCADE Technology (OCCT) 8.0.2.
++//
++// SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
++
++//! Chamfers and fillets of the rims of a plain cylinder: top, bottom and both, with one and two
++//! distances, and up to a point.
++
++use std::f64::consts::PI;
++
++use occt_brepadaptor::BRepAdaptorCurve;
++use occt_check::Analyzer;
++use occt_fillet::{MakeChamfer, MakeFillet};
++use occt_geom::{CurveType, SurfaceType};
++use occt_gp::{Ax2, Dir, Pnt};
++use occt_gprop::brep_gprop;
++use occt_prim::api::MakeOneAxis;
++use occt_topo::topods::{edge as to_edge, face as to_face};
++use occt_topo::{Edge, Explorer, Face, Shape, ShapeEnum};
++
++const R: f64 = 9.8;
++const H: f64 = 8.0;
++
++/// Cylinder about an axis that is not a main axis.
++fn cylinder() -> (Shape, Ax2) {
++    let ax = Ax2::new(Pnt::new(1.0, -2.0, 3.0), Dir::new(0.0, 0.6, 0.8).unwrap(), Dir::new(1.0, 0.0, 0.0).unwrap()).unwrap();
++    (MakeOneAxis::cylinder_axes(ax.clone(), R, H).solid().unwrap().as_shape().clone(), ax)
++}
++
++/// The rim at the start or the end of the axis.
++fn rim(s: &Shape, ax: &Ax2, top: bool) -> Edge {
++    let mut ex = Explorer::find(s, ShapeEnum::Edge);
++    while ex.more() {
++        let e = to_edge(ex.current()).unwrap();
++        let c = BRepAdaptorCurve::new(&e).unwrap();
++        if c.get_type() == CurveType::Circle && (c.circle().unwrap().location().distance(ax.location()) > H / 2.0) == top {
++            return e;
++        }
++        ex.next();
++    }
++    panic!("the cylinder has no such rim");
++}
++
++fn disk(s: &Shape, e: &Edge) -> Face {
++    let mut ex = Explorer::find(s, ShapeEnum::Face);
++    while ex.more() {
++        let f = to_face(ex.current()).unwrap();
++        let mut edges = Explorer::find(f.as_shape(), ShapeEnum::Edge);
++        let mut has = false;
++        while edges.more() {
++            has |= edges.current().is_same(e.as_shape());
++            edges.next();
++        }
++        if has && occt_brepadaptor::BRepAdaptorSurface::new(&f, true).unwrap().get_type() == SurfaceType::Plane {
++            return f;
++        }
++        ex.next();
++    }
++    panic!("the rim has no disk");
++}
++
++fn check(label: &str, s: &Shape, volume: f64) {
++    assert!(Analyzer::new(s, true).unwrap().is_valid_shape().unwrap(), "{label}: the solid is not valid");
++    let got = brep_gprop::volume_properties(s, false, false).unwrap().mass();
++    assert!((got - volume).abs() < 1e-6 * volume, "{label}: volume {got}, expected {volume}");
++}
++
++/// What a chamfer takes away that is `a` wide on the disk and `h` high on the wall.
++fn cut(a: f64, h: f64) -> f64 {
++    let r = R - a;
++    PI * h * (R * R - (R * R + R * r + r * r) / 3.0)
++}
++
++#[test]
++fn chamfers_of_both_rims_are_valid_and_exact() {
++    let (s, ax) = cylinder();
++    let full = PI * R * R * H;
++    for (rims, name) in [(&[true][..], "top"), (&[false][..], "bottom"), (&[true, false][..], "both")] {
++        for d in [0.1, 1.0, 3.9] {
++            let mut mk = MakeChamfer::new(s.clone());
++            for top in rims {
++                mk.add_sym(d, &rim(&s, &ax, *top));
++            }
++            mk.build();
++            check(&format!("{name}, {d}"), mk.shape().unwrap(), full - rims.len() as f64 * cut(d, d));
++        }
++        // Two distances, and the whole disk used up.
++        for (a, h) in [(1.0, 2.0), (3.0, 0.5), (R, 3.0)] {
++            let mut mk = MakeChamfer::new(s.clone());
++            for top in rims {
++                let e = rim(&s, &ax, *top);
++                mk.add_two_dist(a, h, &e, &disk(&s, &e));
++            }
++            mk.build();
++            check(&format!("{name}, {a} and {h}"), mk.shape().unwrap(), full - rims.len() as f64 * cut(a, h));
++        }
++    }
++}
++
++#[test]
++fn fillets_of_both_rims_are_valid() {
++    let (s, ax) = cylinder();
++    let full = PI * R * R * H;
++    // Pappus: the corner between the square and the quarter circle, turned about the axis.
++    let r = 1.5f64;
++    let away = 2.0 * PI * ((R - r) * r * r * (1.0 - PI / 4.0) + r * r * r / 6.0);
++    for rims in [&[true][..], &[false], &[true, false]] {
++        let mut mk = MakeFillet::new(s.clone());
++        for top in rims {
++            mk.add_radius(r, &rim(&s, &ax, *top));
++        }
++        mk.build();
++        check(&format!("{rims:?}"), mk.shape().unwrap(), full - rims.len() as f64 * away);
++    }
++}
+-- 
+2.53.0
+

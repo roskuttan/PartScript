@@ -1,0 +1,88 @@
+From 86d1fda5834ba5ce9b0dea42bf2f38dd12c44a8f Mon Sep 17 00:00:00 2001
+From: Roskuttan <roskuttan@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:53:38 +0530
+Subject: [PATCH] mesh: move a face to its place once
+
+The nodes of a meshed face are where that face is, and triangulation_for_face
+added its location a second time. A face that is not at its own origin, such as
+the upper rim of an extruded disc after a copy or a join, was found twice as far
+away: STL files of such bodies had a cap that floated above the wall. The nodes
+are now moved by the difference between the face asked for and the one that was
+meshed. OCCT stores the nodes without the location
+(BRepMesh_ShapeTool::AddInFace).
+
+Test: a cylinder that was meshed at one place is found there, at its origin and
+at a third place. It failed before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/occt-mesh/src/data.rs               | 16 ++++++++--------
+ crates/occt-mesh/tests/occt_regressions.rs | 21 +++++++++++++++++++++
+ 2 files changed, 29 insertions(+), 8 deletions(-)
+
+diff --git a/crates/occt-mesh/src/data.rs b/crates/occt-mesh/src/data.rs
+index e46baef..f935d6e 100644
+--- a/crates/occt-mesh/src/data.rs
++++ b/crates/occt-mesh/src/data.rs
+@@ -161,21 +161,21 @@ impl MeshResult {
+         self.faces.get(face_index).and_then(|(_, t)| t.as_ref())
+     }
+ 
+-    /// Look up the triangulation for a topological face occurrence, applying its
+-    /// `Location` transform if non-identity (matching `BRep_Tool::Triangulation` +
+-    /// transforming nodes by the returned location).
++    /// Look up the triangulation for a topological face occurrence, with its nodes where that occurrence is.
++    /// The nodes in `faces` are where the face that was meshed is, so an occurrence somewhere else moves them by the
++    /// difference of both locations (OCCT stores them without a location, `BRepMesh_ShapeTool::AddInFace`).
+     pub fn triangulation_for_face(&self, face: &Face) -> Option<Triangulation> {
+         let taddr = face.as_shape().tshape_addr();
+-        let (_, tri_opt) = self
++        let (meshed, tri_opt) = self
+             .faces
+             .iter()
+             .find(|(pf, _)| pf.as_shape().tshape_addr() == taddr)?;
+         let mut tri = tri_opt.clone()?;
+-        let loc = face.location();
+-        if !loc.is_identity() {
+-            let trsf = loc.transformation();
++        let (to, from) = (face.location(), meshed.location());
++        if to != from {
++            let trsf = to.transformation().multiplied(&from.transformation().inverted().ok()?);
+             for p in &mut tri.nodes {
+-                p.transform(trsf);
++                p.transform(&trsf);
+             }
+         }
+         Some(tri)
+diff --git a/crates/occt-mesh/tests/occt_regressions.rs b/crates/occt-mesh/tests/occt_regressions.rs
+index 030ff57..ad60b3f 100644
+--- a/crates/occt-mesh/tests/occt_regressions.rs
++++ b/crates/occt-mesh/tests/occt_regressions.rs
+@@ -256,3 +256,24 @@ fn edges_of_a_moved_shape_are_divided_where_they_are() {
+         }
+     }
+ }
++
++/// A face is found where it is, also if the shape was meshed at that place or holds the same face twice.
++#[test]
++fn a_moved_face_is_moved_once() {
++    let solid = MakeOneAxis::cylinder(5.0, 10.0).solid().unwrap();
++    let place = |z: f64| {
++        let mut t = Trsf::new();
++        t.set_translation(&Vec3::new(0.0, 0.0, z));
++        Location::new(&t)
++    };
++    let (low, high) = (solid.as_shape().moved(&place(20.0)), solid.as_shape().moved(&place(50.0)));
++    let mesh = IncrementalMesh::new(&low, 0.02, false, 0.2);
++    for (shape, from) in [(solid.as_shape(), 0.0), (&low, 20.0), (&high, 50.0)] {
++        for f in occt_topo::Explorer::new(shape, occt_topo::ShapeEnum::Face, occt_topo::ShapeEnum::Shape) {
++            let tri = mesh.result().triangulation_for_face(&occt_topo::Face::from_shape_unchecked(f.clone())).unwrap();
++            for p in &tri.nodes {
++                assert!((p.z() - from).abs() < 1e-7 || (p.z() - from - 10.0).abs() < 1e-7, "{p:?} is not on a rim of the cylinder at {from}");
++            }
++        }
++    }
++}
+-- 
+2.53.0
+

@@ -1,0 +1,2 @@
+b=cylinder(25,45)-cylinder(20,39)-(circle(25)-circle(23)).extrude(2).at([[0,0,33],[0,0,39]])
+b-=cylinder(6,60,center=True,axis=X).at(z=15)

@@ -1,0 +1,3 @@
+b=cone(40,10,60)+cylinder(10,30).at(z=60)
+b.shell(2,top,bottom)
+export(b,"funnel.step")

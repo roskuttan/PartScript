@@ -1,0 +1,33 @@
+# Runs the scripting language on OCCT-Rust, a port of Open CASCADE to Rust.
+[package]
+name = "kern-occt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kern-math = { path = "../kern-math" }
+kern-script = { path = "../kern-script" }
+rayon = "1"
+occt-gp.workspace = true
+occt-geom.workspace = true
+occt-topo.workspace = true
+occt-brepbuilder.workspace = true
+occt-brepbuilder2.workspace = true
+occt-prim.workspace = true
+occt-bop.workspace = true
+occt-fillet.workspace = true
+occt-offset.workspace = true
+occt-brepfill.workspace = true
+occt-classify.workspace = true
+occt-check.workspace = true
+occt-extrema2.workspace = true
+occt-io.workspace = true
+occt-approx.workspace = true
+
+[dev-dependencies]
+occt-gprop.workspace = true

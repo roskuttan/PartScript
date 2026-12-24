@@ -1,0 +1,2 @@
+step=(circle(40)&poly([0,0],[60,0],[60*cos(30),60*sin(30)])).extrude(3)
+b=cylinder(10,60)+[step.rotate(Z,30*i).at(z=5*i) for i in range(12)]

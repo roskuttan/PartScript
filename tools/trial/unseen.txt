@@ -1,0 +1,82 @@
+# tee
+A pipe tee. The run is a pipe 60 long along x with 20 outside and 14 inside diameter, open at both ends. From its middle a branch of the same two diameters rises to 30 above the axis of the run, open at the top and into the run.
+---
+v=pi*(100-49)*90-8/3*(1000-343)
+s=[60,20,40]
+
+# pin
+A pin of 12 diameter and 50 long with both ends chamfered by 1. A 4 mm hole goes crosswise right through it, its axis 8 from one end.
+---
+m=1000
+t=[-90+(i+0.5)*180/m for i in range(m)]
+k=sum([16*cos(a)**2*sqrt(36-4*sin(a)**2) for a in t])*pi/m
+v=pi*36*50-2*(pi*36-pi/3*(36+30+25))-k
+s=[12,12,50]
+
+# link
+A chain link of 6 mm round wire. The centre line has two straight parts 20 long, 20 apart, joined at both ends by half circles.
+---
+v=pi*9*(40+20*pi)
+s=[46,26,6]
+
+# gasket
+A flat gasket 1.5 thick. Outside it is 100 x 60 with corners of radius 15, and the opening is the same outline moved inwards by 10. Four 5 mm holes sit in the middle of the four sides, halfway between the outer and the inner edge.
+---
+v=(100*60-(4-pi)*225-80*40+(4-pi)*25-4*pi*2.5**2)*1.5
+s=[100,60,1.5]
+
+# housing
+A housing 90 x 60 x 25, open on top, its upright outer edges rounded to 8, with walls and floor 2.5 thick. Inside stand four bosses of 8 diameter at x = -33 and 33, y = -18 and 18 from the middle, from the floor up to 20 above the underside. Each has a 3 mm hole, 12 deep from its top.
+---
+v=(90*60-(4-pi)*64)*25-(85*55-(4-pi)*5.5**2)*22.5+4*(pi*16*17.5-pi*1.5**2*12)
+s=[90,60,25]
+
+# spline
+A splined shaft, 60 long: a round core of 20 diameter with six straight keys along its whole length, 4 wide, evenly spaced, the first on the +x side. The outer face of each key is flat and 13 from the axis.
+---
+v=60*(100*pi+6*(52-2*sqrt(96)-100*asin(0.2)*pi/180))
+s=[26,2*(13*sin(60)+2*cos(60)),60]
+
+# dovetail
+A block 60 wide in x, 40 deep in y and 20 tall with a dovetail groove along y in the middle of its top. The groove is 10 deep and 20 wide at the top, and its sides lean outwards by 30 degrees from the vertical, so that it is wider at the bottom.
+---
+v=(60*20-10*(20+10*tan(30)))*40
+s=[60,40,20]
+
+# elbow
+A pipe elbow with flanges: a 90 degree bend of 20 outside and 16 inside diameter with a centre line radius of 30. On each end sits a round flange, 36 in diameter and 4 thick, that begins where the bend ends. The 16 mm opening goes right through.
+---
+v=pi*(100-64)*pi/2*30+2*pi*(18**2-64)*4
+s=[52,36,52]
+
+# lever
+A lever, 8 thick. Its outline is a circle of radius 20 about the origin and one of radius 8 about x=30, joined by their two common outer tangents. A 10 mm hole at the origin and a 6 mm hole in the middle of the small end go through.
+---
+a=asin(12/30)*pi/180
+v=8*(400*(pi/2+a)+64*(pi/2-a)+28*sqrt(30**2-12**2)-pi*25-pi*9)
+s=[58,40,8]
+
+# handle
+A handle bent from a 10 mm round bar: two upright legs 100 apart on centres and a straight bar between them, whose centre line is 45 above the ground; the two bends have a centre line radius of 15. Each leg stands on a round foot, 24 in diameter and 5 thick, that lies on the ground.
+---
+v=pi*25*(2*25+70+15*pi)+2*pi*144*5
+s=[124,24,50]
+
+# vblock
+A V-block 40 wide in x, 50 long in y and 30 tall. Along y, in the middle of the top, runs a V groove with a right angle at its bottom, 24 wide at the top. A slot 3 wide goes down the middle of the groove to 16 below the top. Each of the two long sides has a groove along y, 6 high and 5 deep, that begins 8 above the underside.
+---
+v=(40*30-144-(3*5.5-1.5*1.5)-2*5*6)*50
+s=[40,50,30]
+
+# grille
+A plate 80 x 50 x 3 with corners of radius 4 and 28 round holes of 5 diameter in 7 columns and 4 rows, 10 apart both ways and centred. Only the outer edge of the top face has a chamfer of 0.5.
+---
+v=(80*50-(4-pi)*16-28*pi*6.25)*3-0.125*(2*72+2*42+2*pi*(4-0.5/3))
+s=[80,50,3]
+
+# stud
+A ball stud: a ball of 20 diameter on a round stem of 10 diameter that reaches 30 below the centre of the ball. The top of the ball is cut flat 8 above its centre.
+---
+h=10-sqrt(75)
+v=4/3*pi*1000-pi*4*28/3+pi*25*30-pi*25*sqrt(75)-pi*h*h*(30-h)/3
+s=[20,20,38]
