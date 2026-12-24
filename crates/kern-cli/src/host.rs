@@ -17,24 +17,24 @@ const STACK: usize = 64 << 20;
 #[derive(Clone, Default)]
 pub struct Host { pub out: Option<PathBuf>, pub inputs: Option<PathBuf>, pub threads: usize, pub limit: Option<Duration> }
 
-pub struct Session { runner: Runner<Occt>, pool: Arc<rayon::ThreadPool> }
-
 impl Host {
     fn folder(p: &Option<PathBuf>) -> &Path { p.as_deref().unwrap_or(Path::new(".")) }
 
     /// The full path of the folder for exported files.
     pub fn place(&self) -> PathBuf { let p = Self::folder(&self.out); std::path::absolute(p).unwrap_or(p.into()) }
 
-    pub fn runner(&self) -> Session {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(self.threads).stack_size(STACK).build().expect("the system gives no threads");
-        Session { runner: Runner::new(Occt), pool: Arc::new(pool) }
+    /// The one runner of this process. Its threads are the only ones that work: the language and the kernel share the number.
+    pub fn runner(&self) -> Runner<Occt> {
+        rayon::ThreadPoolBuilder::new().num_threads(self.threads).stack_size(STACK).build_global().expect("the system gives no threads");
+        kern_occt::set_threads(self.threads);
+        Runner::new(Occt)
     }
 
     /// What the script reports, and whether it ran without errors.
-    pub fn run(&self, s: &mut Session, talk: &Talk, cancel: &Cancel) -> (String, bool) {
+    pub fn run(&self, runner: &mut Runner<Occt>, talk: &Talk, cancel: &Cancel) -> (String, bool) {
         let inputs = self.inputs(&talk.parts().concat());
-        let opt = Options { limits: Limits { time: self.limit, ..Limits::default() }, cancel: cancel.clone(), export_dir: Some(Self::folder(&self.out).into()), inputs, pool: Some(s.pool.clone()) };
-        let r = s.runner.go_on(talk, &opt);
+        let opt = Options { limits: Limits { time: self.limit, ..Limits::default() }, cancel: cancel.clone(), export_dir: Some(Self::folder(&self.out).into()), inputs, ..Options::default() };
+        let r = runner.go_on(talk, &opt);
         (r.to_string(), r.ok())
     }
 

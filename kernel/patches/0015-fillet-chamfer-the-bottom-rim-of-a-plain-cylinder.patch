@@ -1,7 +1,7 @@
-From 6abb0164cb5e282089d0d7d62008dd600a83cc82 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 07:43:45 +0530
-Subject: [PATCH 15/17] fillet: chamfer the bottom rim of a plain cylinder
+Subject: [PATCH 15/22] fillet: chamfer the bottom rim of a plain cylinder
 
 The cone at the bottom rim was built on the reversed axis of the cylinder.
 That mirrors its u, while the pcurves of the circles and of the seam were

@@ -1,7 +1,7 @@
-From cbcb934afe52313d4b5b18241b16ca03ff0d2a03 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 12:34:10 +0530
-Subject: [PATCH] mesh: divide a moved edge where it is
+Subject: [PATCH 18/22] mesh: divide a moved edge where it is
 
 The points between the ends of an edge were taken from its bare curve, which
 lies where the edge was before its location moved it. The two rims of an
@@ -47,7 +47,7 @@ index 2368f9c..f7d9400 100644
          if let Some(cos) = c.curve_on_surface() {
              return CurveAdaptor::OnSurface(Box::new(cos.clone()));
 diff --git a/crates/occt-mesh/tests/occt_regressions.rs b/crates/occt-mesh/tests/occt_regressions.rs
-index 0bae536..030ff57 100644
+index cb6f774..82cc56e 100644
 --- a/crates/occt-mesh/tests/occt_regressions.rs
 +++ b/crates/occt-mesh/tests/occt_regressions.rs
 @@ -4,8 +4,10 @@ use std::sync::Arc;
@@ -62,9 +62,9 @@ index 0bae536..030ff57 100644
  
  fn make_curved_bicubic_bspline_face(
      scale: f64,
-@@ -229,3 +231,28 @@ fn occt_issue_1906_coarse_bspline_face_triangulation() {
-         }
-     }
+@@ -272,3 +274,28 @@ fn spindle_torus_patch_at_the_axis_meshes_quickly() {
+     assert_eq!(status & STATUS_FAILURE, 0, "status={status}");
+     assert!(nt > 0, "the patch is meshed");
  }
 +
 +/// The points along an edge that was moved by its location follow the edge, as both rims of an extruded face do that

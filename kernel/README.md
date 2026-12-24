@@ -2,15 +2,14 @@
 
 All geometry comes from [OCCT-Rust](https://github.com/Thrivima-Labs/OCCT-Rust), Thrivima's port of
 Open CASCADE Technology 8.0.2 to Rust. PartScript uses the public revision named in `Cargo.toml`
-and adds the changes in `patches/`. They are meant for OCCT-Rust itself; the first two are already
-there as [pull request 1](https://github.com/Thrivima-Labs/OCCT-Rust/pull/1). Once all are in, this
-folder goes away.
+and adds the changes in `patches/`. They are meant for OCCT-Rust itself. The first two are in it since
+[pull request 1](https://github.com/Thrivima-Labs/OCCT-Rust/pull/1) was merged, so the numbers here
+start at 3. Once all are in, this folder goes away.
 
 | Patches | What they do |
 |---|---|
-| `0001`, `0002` | draw faces and intersect pairs on every processor core |
 | `0003`, `0004` | volumes of swept surfaces at least as exact as in OCCT |
-| `0005` to `0008` | the same numbers on every computer |
+| `0005` to `0008` | sines and cosines computed in Rust in nearly all places, so that results depend less on the computer |
 | `0009` | the same shape on every run |
 | `0010` | draft every wall by its own angle |
 | `0011` to `0013` | rounds of whole rings, round solids with one face |

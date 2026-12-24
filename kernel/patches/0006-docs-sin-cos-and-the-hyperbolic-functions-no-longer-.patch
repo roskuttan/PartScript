@@ -1,7 +1,7 @@
-From 8118ad985e9df20453c99f821cf87609a8ec812c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:25:02 +0530
-Subject: [PATCH 06/17] docs: sin, cos and the hyperbolic functions no longer
+Subject: [PATCH 06/22] docs: sin, cos and the hyperbolic functions no longer
  come from glibc
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

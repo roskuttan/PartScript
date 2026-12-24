@@ -1,7 +1,7 @@
-From 90f1d04bc68d7de37585e748557656a6d577f3c8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 22:35:35 +0530
-Subject: [PATCH 13/17] inttools: a circle round the axis of a cone, sphere or
+Subject: [PATCH 13/22] inttools: a circle round the axis of a cone, sphere or
  torus needs no search
 
 Its distance to the surface is the same all along it, so if that is larger than the
@@ -97,7 +97,7 @@ index 0000000..68ef7b9
 +    }
 +}
 diff --git a/crates/occt-inttools/src/bean_face.rs b/crates/occt-inttools/src/bean_face.rs
-index 7fda7b7..fddefb7 100644
+index b138208..d5afb1d 100644
 --- a/crates/occt-inttools/src/bean_face.rs
 +++ b/crates/occt-inttools/src/bean_face.rs
 @@ -13,7 +13,7 @@ use occt_extrema2::gen_locate_ext_ps::GenLocateExtPS;

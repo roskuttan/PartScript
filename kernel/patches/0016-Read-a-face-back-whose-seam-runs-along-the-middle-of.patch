@@ -1,7 +1,7 @@
-From 79cb4bd538bc017ac334dc80038faec8cdc3acc1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 08:34:43 +0530
-Subject: [PATCH 16/17] Read a face back whose seam runs along the middle of
+Subject: [PATCH 16/22] Read a face back whose seam runs along the middle of
  its surface
 
 A bend whose inner side holds the seam came back from its own STEP file as an

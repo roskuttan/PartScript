@@ -29,6 +29,26 @@ fn run_writes_beside_the_script_and_loads_from_there() {
     assert!(code == Some(1) && out.starts_with("line 1: "), "{out}");
 }
 
+/// One thread cannot use more processor time than has passed. Every pool that forgets the option breaks this.
+#[cfg(target_os = "linux")]
+#[test]
+fn one_thread_is_one_thread() {
+    let d = folder("one-thread");
+    let start = std::time::Instant::now();
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/enclosure.kern");
+    let mut c = Command::new(env!("CARGO_BIN_EXE_kern")).args(["run", script, "--threads", "1", "--out"]).arg(&d).stdout(Stdio::piped()).spawn().unwrap();
+    std::io::Read::read_to_end(&mut c.stdout.take().unwrap(), &mut vec![]).unwrap();
+    let stat = format!("/proc/{}/stat", c.id());
+    // The times stay there until somebody waits for the ended program.
+    let read = || std::fs::read_to_string(&stat).unwrap().rsplit_once(") ").unwrap().1.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    while read()[0] != "Z" { std::thread::yield_now(); }
+    let passed = start.elapsed().as_secs_f64();
+    let used = read()[11..13].iter().map(|t| t.parse::<f64>().unwrap()).sum::<f64>() / 100.0;
+    assert!(c.wait().unwrap().success());
+    assert!(used > 0.2, "too short to tell: {used} s");
+    assert!(used <= 1.02 * passed + 0.03, "{used} s of processor time in {passed} s");
+}
+
 #[test]
 fn check_and_fmt() {
     assert_eq!(kern(&["check", "-"], "b=box(1,2,3)\nb\n").0, Some(0));

@@ -1,7 +1,7 @@
-From 4df4a02e3fcb947eceb53302d93359a31b29ba1c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:22:04 +0530
-Subject: [PATCH 03/17] gprop: integrate swept surfaces with at least OCCT's
+Subject: [PATCH 03/22] gprop: integrate swept surfaces with at least OCCT's
  order
 
 54ea3d8 took the order from the basis curve, which for a single-span curve is below the 9 OCCT uses for every swept surface. Volumes stayed right, but the moments of inertia of a solid of revolution were off by 1.3e-6 (Ixx 617.87445 instead of 617.87363) and no longer equal about its two cross axes. occt-shapediff's oracle_pairs test passes again, unchanged.

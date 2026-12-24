@@ -25,6 +25,10 @@ use fail::Res;
 use kern_math::{Aabb3, Frame, Transform, Vec3};
 use kern_script::kernel::{BoolOp, Chamfer, Ctx, EdgeInfo, FaceInfo, Format, Mass, Part, Path, Profile};
 
+/// How many threads the kernel itself may use, in the whole program; 0 means every core. Threads of the language are apart
+/// from these: give [`kern_script::Options`] a pool of the same size.
+pub fn set_threads(n: usize) { occt_parallel::set_threads(n); }
+
 /// Modelling through OCCT-Rust.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Occt;

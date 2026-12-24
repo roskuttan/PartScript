@@ -1,7 +1,7 @@
-From 1f073b8e23a30c1394b39ba3acf2624a55111ff6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 22:38:38 +0530
-Subject: [PATCH 08/17] occt-libm: state glibc's licence
+Subject: [PATCH 08/22] occt-libm: state glibc's licence
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---

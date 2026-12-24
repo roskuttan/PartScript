@@ -1,7 +1,7 @@
-From e1f1bcdf77df3b0ab5acb8be1f64c5281e222189 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 07:43:45 +0530
-Subject: [PATCH 14/17] fillet: round a block's rim with the radius of its
+Subject: [PATCH 14/22] fillet: round a block's rim with the radius of its
  corners
 
 A rim whose fillet radius equals the radius of the upright rounds was

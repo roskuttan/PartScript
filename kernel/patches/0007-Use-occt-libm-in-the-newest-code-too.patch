@@ -1,7 +1,7 @@
-From 5376d1973a66a423b4305d0a29a2f3e06ff945eb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 18:00:49 +0530
-Subject: [PATCH 07/17] Use occt-libm in the newest code too
+Subject: [PATCH 07/22] Use occt-libm in the newest code too
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
@@ -12,14 +12,15 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  .../occt-fillet/src/chfi3d/general_builder.rs | 14 ++--
  .../src/chfi3d/polyhedron_fillet.rs           | 44 ++++++-------
  crates/occt-fillet/src/chfi3d/rolling_ball.rs | 16 ++---
+ crates/occt-mesh/src/range_splitter.rs        |  2 +-
  crates/occt-offset/src/api/draft_angle.rs     | 18 +++---
  crates/occt-offset/src/curved_offsets.rs      | 64 +++++++++----------
  crates/occt-shapeupgrade/Cargo.toml           |  1 +
  .../src/unify_same_domain.rs                  |  2 +-
- 11 files changed, 92 insertions(+), 88 deletions(-)
+ 12 files changed, 93 insertions(+), 89 deletions(-)
 
 diff --git a/Cargo.lock b/Cargo.lock
-index 51aff92..454677e 100644
+index f1f0474..57a6e99 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -138,6 +138,7 @@ dependencies = [
@@ -30,7 +31,7 @@ index 51aff92..454677e 100644
   "occt-math",
   "occt-parallel",
   "occt-prim",
-@@ -809,6 +810,7 @@ dependencies = [
+@@ -811,6 +812,7 @@ dependencies = [
   "occt-geom",
   "occt-gp",
   "occt-gprop",
@@ -95,10 +96,10 @@ index 3c810c7..2643b74 100644
  occt-parallel = { path = "../occt-parallel" }
  occt-math = { path = "../occt-math" }
 diff --git a/crates/occt-bopds/src/boptools/algo_tools_2d.rs b/crates/occt-bopds/src/boptools/algo_tools_2d.rs
-index c0445d3..5187438 100644
+index ec857f6..fa1f411 100644
 --- a/crates/occt-bopds/src/boptools/algo_tools_2d.rs
 +++ b/crates/occt-bopds/src/boptools/algo_tools_2d.rs
-@@ -787,7 +787,7 @@ fn project_curve_on_extrusion(
+@@ -800,7 +800,7 @@ fn project_curve_on_extrusion(
  
      for k in 0..N_SAMPLES {
          // Chebyshev-clustered nodes on [t1, t2] accurately resolve sqrt-like endpoint derivatives.
@@ -388,6 +389,19 @@ index db3421b..6cd6a65 100644
          let n2 = u_rad.scaled(cyl_out);
          let p_ring = o_c.translated(&u_rad.scaled(r_off));
          let z = (s_ball * r - Vec3::from_points(&o1, &p_ring).dot(&n1)) / ax_dot_n1;
+diff --git a/crates/occt-mesh/src/range_splitter.rs b/crates/occt-mesh/src/range_splitter.rs
+index c2b096e..9c8884a 100644
+--- a/crates/occt-mesh/src/range_splitter.rs
++++ b/crates/occt-mesh/src/range_splitter.rs
+@@ -441,7 +441,7 @@ impl RangeSplitter {
+         // a spindle torus (radii 323 m, patch 0.03 mm) otherwise got ~16 million U
+         // steps. A face whose V range includes v = 0 keeps R + r and R as before.
+         let two_pi = 2.0 * std::f64::consts::PI;
+-        let (c0, c1) = (self.range_v.0.cos(), self.range_v.1.cos());
++        let (c0, c1) = (occt_libm::cos(self.range_v.0), occt_libm::cos(self.range_v.1));
+         let mut cos_min = c0.min(c1);
+         let mut cos_max = c0.max(c1);
+         if two_pi * (self.range_v.0 / two_pi).ceil() <= self.range_v.1 {
 diff --git a/crates/occt-offset/src/api/draft_angle.rs b/crates/occt-offset/src/api/draft_angle.rs
 index 6c739ed..fcf6af5 100644
 --- a/crates/occt-offset/src/api/draft_angle.rs

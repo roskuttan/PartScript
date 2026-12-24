@@ -1,7 +1,8 @@
-From 0edc9b1f152d225387802d6e41de9837d556d5de Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 17:38:38 +0530
-Subject: [PATCH] fix(occt-io): the outer bound of a face is told by its extent
+Subject: [PATCH 22/22] fix(occt-io): the outer bound of a face is told by its
+ extent
 
 After a Boolean the edges of a wire are in no order, so the sign of the area that they enclose one after the other could mark a small hole as FACE_OUTER_BOUND. BRepTools::OuterWire is used now, as TopoDSToStep_MakeStepFace does.
 
@@ -13,7 +14,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  create mode 100644 crates/occt-io/tests/outer_bound.rs
 
 diff --git a/crates/occt-io/src/step_write.rs b/crates/occt-io/src/step_write.rs
-index 2901b74..6ed756a 100644
+index 8e83ec9..b633db2 100644
 --- a/crates/occt-io/src/step_write.rs
 +++ b/crates/occt-io/src/step_write.rs
 @@ -7,12 +7,12 @@
@@ -30,7 +31,7 @@ index 2901b74..6ed756a 100644
  use occt_topo::brep::tool as bt;
  use occt_topo::top_exp::{self, Explorer};
  use occt_topo::topods::Iterator as TIter;
-@@ -1155,7 +1155,9 @@ impl StepWriter {
+@@ -1151,7 +1151,9 @@ impl StepWriter {
          }
  
          let outer_addr = if raw_wires.len() > 1 {

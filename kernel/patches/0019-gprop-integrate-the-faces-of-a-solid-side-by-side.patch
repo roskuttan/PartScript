@@ -1,7 +1,7 @@
-From caea1bb0bdd465e50d0ad517f31fe988cac18eff Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 13:43:58 +0530
-Subject: [PATCH 19/20] gprop: integrate the faces of a solid side by side
+Subject: [PATCH 19/22] gprop: integrate the faces of a solid side by side
 
 What a face adds to a volume does not depend on the other faces, so the
 faces are shared out to the cores and their parts added in the old order.
@@ -18,16 +18,16 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  Cargo.lock                              |  1 +
  crates/occt-gprop/Cargo.toml            |  1 +
- crates/occt-gprop/src/brep_gprop.rs     | 68 ++++++++++++++++++++-----
- crates/occt-gprop/tests/side_by_side.rs | 63 +++++++++++++++++++++++
- 4 files changed, 121 insertions(+), 12 deletions(-)
+ crates/occt-gprop/src/brep_gprop.rs     | 69 ++++++++++++++++++++-----
+ crates/occt-gprop/tests/side_by_side.rs | 63 ++++++++++++++++++++++
+ 4 files changed, 122 insertions(+), 12 deletions(-)
  create mode 100644 crates/occt-gprop/tests/side_by_side.rs
 
 diff --git a/Cargo.lock b/Cargo.lock
-index 454677e..3b91775 100644
+index 57a6e99..91b103a 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -435,6 +435,7 @@ dependencies = [
+@@ -436,6 +436,7 @@ dependencies = [
   "occt-geom",
   "occt-gp",
   "occt-math",
@@ -48,14 +48,15 @@ index 146fe28..d6be91b 100644
  [dev-dependencies]
  occt-testkit = { path = "../occt-testkit" }
 diff --git a/crates/occt-gprop/src/brep_gprop.rs b/crates/occt-gprop/src/brep_gprop.rs
-index 689e5d0..5f73528 100644
+index 689e5d0..0433984 100644
 --- a/crates/occt-gprop/src/brep_gprop.rs
 +++ b/crates/occt-gprop/src/brep_gprop.rs
-@@ -155,6 +155,31 @@ fn faces_of(s: &Shape, avoid: Option<ShapeEnum>) -> Vec<Face> {
+@@ -155,6 +155,32 @@ fn faces_of(s: &Shape, avoid: Option<ShapeEnum>) -> Vec<Face> {
      v
  }
  
-+/// Fewer faces than this are integrated on the calling thread: starting others would take longer than the work.
++/// With fewer faces than this, other threads start only once the work has lasted a while: most of it is done sooner than
++/// they get going.
 +const WORTH_THREADS: usize = 12;
 +
 +/// The part of every face, seen from `ref_pnt`, without an error estimate. The faces do not depend on each other, so
@@ -63,7 +64,7 @@ index 689e5d0..5f73528 100644
 +fn volume_parts(faces: &[&Face], ref_pnt: Pnt) -> Vec<Result<GProps>> {
 +    let init = || (Vinert::new(ref_pnt), GFace::new(false), Domain::default());
 +    let mut items = faces.to_vec();
-+    occt_parallel::map_mut(faces.len() >= WORTH_THREADS, &mut items, &mut init(), init, |(g, bf, bd), _, f| {
++    occt_parallel::map_mut(true, faces.len() >= WORTH_THREADS, &mut items, &mut init(), init, |(g, bf, bd), _, f| {
 +        bf.load_face(f)?;
 +        if f.nb_children() == 0 {
 +            g.perform_natural(bf, None)?;
@@ -83,7 +84,7 @@ index 689e5d0..5f73528 100644
  /// volumePropertiesFaces
  fn volume_properties_faces(
      faces: &[Face],
-@@ -164,11 +189,28 @@ fn volume_properties_faces(
+@@ -164,11 +190,28 @@ fn volume_properties_faces(
      skip_shared: bool,
  ) -> Result<f64> {
      let mut error_max = 0.0f64;
@@ -114,7 +115,7 @@ index 689e5d0..5f73528 100644
      for f in faces {
          let ori = f.orientation();
          let is_fwd = ori == Orientation::Forward;
-@@ -185,16 +227,10 @@ fn volume_properties_faces(
+@@ -185,16 +228,10 @@ fn volume_properties_faces(
              if !natural {
                  bd.init_face(f);
              }
@@ -135,7 +136,7 @@ index 689e5d0..5f73528 100644
              }
              props.add(&g.props, 1.0)?;
          }
-@@ -338,6 +374,14 @@ pub fn volume_properties(s: &Shape, only_closed: bool, skip_shared: bool) -> Res
+@@ -338,6 +375,14 @@ pub fn volume_properties(s: &Shape, only_closed: bool, skip_shared: bool) -> Res
      Ok(props)
  }
  

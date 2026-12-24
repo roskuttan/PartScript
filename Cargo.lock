@@ -72,6 +72,7 @@ dependencies = [
  "occt-gprop",
  "occt-io",
  "occt-offset",
+ "occt-parallel",
  "occt-prim",
  "occt-topo",
  "rayon",
@@ -358,6 +359,7 @@ dependencies = [
  "occt-intana",
  "occt-libm",
  "occt-math",
+ "occt-parallel",
  "occt-topo",
 ]
 
@@ -503,6 +505,7 @@ dependencies = [
  "occt-intana",
  "occt-libm",
  "occt-math",
+ "occt-parallel",
  "occt-topo",
 ]
 

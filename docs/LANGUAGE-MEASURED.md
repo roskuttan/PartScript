@@ -1,9 +1,9 @@
 # Length, time and accuracy
 
-We measured this on 23 and 24 December 2026 with OCCT-Rust 0225436 and the first 17 changes in
-`kernel/patches`. Some of the parts fail without `0014` to `0017`: two of these are for rounded and
-bevelled rims, one is for the STEP reader and one for bosses and balls. The scripts and tasks are in
-`tools/`, so you can run all of it again.
+We measured this on 23 and 24 December 2026 with OCCT-Rust 0225436 and the changes `0001` to `0017`
+in `kernel/patches`, of which the first two are in OCCT-Rust itself now. Some of the parts fail
+without `0014` to `0017`: two of these are for rounded and bevelled rims, one is for the STEP reader
+and one for bosses and balls. The scripts and tasks are in `tools/`, so you can run all of it again.
 
 ## Tokens
 

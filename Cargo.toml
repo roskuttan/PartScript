@@ -14,22 +14,23 @@ unsafe_code = "deny"
 
 # The kernel: a library of its own, used like by any other program. One revision for all of it.
 [workspace.dependencies]
-occt-approx = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-bop = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-brepbuilder = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-brepbuilder2 = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-brepfill = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-check = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-classify = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-extrema2 = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-fillet = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-geom = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-gp = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-gprop = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-io = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-offset = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-prim = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
-occt-topo = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "0225436fec7d8786bdc011a1c1d16bfce424457e" }
+occt-approx = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-bop = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-brepbuilder = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-brepbuilder2 = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-brepfill = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-check = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-classify = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-extrema2 = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-fillet = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-geom = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-gp = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-gprop = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-io = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-offset = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-parallel = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-prim = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
+occt-topo = { git = "https://github.com/Thrivima-Labs/OCCT-Rust", rev = "a800f276eb699bddf462ccfb1b54930325503de9" }
 
 # The same revision with our changes, put there by kernel/setup.sh. Goes away once the kernel itself
 # has them: see kernel/README.md.
@@ -48,6 +49,7 @@ occt-gp = { path = ".kernel/crates/occt-gp" }
 occt-gprop = { path = ".kernel/crates/occt-gprop" }
 occt-io = { path = ".kernel/crates/occt-io" }
 occt-offset = { path = ".kernel/crates/occt-offset" }
+occt-parallel = { path = ".kernel/crates/occt-parallel" }
 occt-prim = { path = ".kernel/crates/occt-prim" }
 occt-topo = { path = ".kernel/crates/occt-topo" }
 

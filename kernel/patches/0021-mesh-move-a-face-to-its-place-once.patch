@@ -1,7 +1,7 @@
-From 86d1fda5834ba5ce9b0dea42bf2f38dd12c44a8f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 14:53:38 +0530
-Subject: [PATCH] mesh: move a face to its place once
+Subject: [PATCH 21/22] mesh: move a face to its place once
 
 The nodes of a meshed face are where that face is, and triangulation_for_face
 added its location a second time. A face that is not at its own origin, such as
@@ -55,10 +55,10 @@ index e46baef..f935d6e 100644
          }
          Some(tri)
 diff --git a/crates/occt-mesh/tests/occt_regressions.rs b/crates/occt-mesh/tests/occt_regressions.rs
-index 030ff57..ad60b3f 100644
+index 82cc56e..c5d0e72 100644
 --- a/crates/occt-mesh/tests/occt_regressions.rs
 +++ b/crates/occt-mesh/tests/occt_regressions.rs
-@@ -256,3 +256,24 @@ fn edges_of_a_moved_shape_are_divided_where_they_are() {
+@@ -299,3 +299,24 @@ fn edges_of_a_moved_shape_are_divided_where_they_are() {
          }
      }
  }

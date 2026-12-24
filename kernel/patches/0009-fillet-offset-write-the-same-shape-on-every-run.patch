@@ -1,7 +1,7 @@
-From 09a6b147ff571a73c51fbcd55ffda85b51b911f9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:25:02 +0530
-Subject: [PATCH 09/17] fillet, offset: write the same shape on every run
+Subject: [PATCH 09/22] fillet, offset: write the same shape on every run
 
 Three builders looped over a HashMap, whose order changes with every map: the rounds
 and chamfers of a box, the rounds of a polyhedron, and a grown polyhedron. The same

@@ -1,7 +1,7 @@
-From 1abd700c91dbdc174834ebce803766ca0cd72ff4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 18:54:46 +0530
-Subject: [PATCH 12/17] fillet: exact rounds of whole rings beside spheres and
+Subject: [PATCH 12/22] fillet: exact rounds of whole rings beside spheres and
  toruses
 
 Where a turned face meets a sphere or torus, the round of the ring between them mostly

@@ -1,7 +1,7 @@
-From b6569af512aabb673ef96d352e837ec751bf50c4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 08:34:43 +0530
-Subject: [PATCH 17/17] Round and bevel the edges of bosses and balls that are
+Subject: [PATCH 17/22] Round and bevel the edges of bosses and balls that are
  not plain
 
 The builders for the foot of a boss and for balls make the neighbouring faces

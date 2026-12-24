@@ -1,7 +1,7 @@
-From 8134a53cf63f92155d6944f6009a2eda42daea8e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Roskuttan <roskuttan@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:22:04 +0530
-Subject: [PATCH 05/17] Compute sin, cos, sinh, cosh and tanh in Rust, the same
+Subject: [PATCH 05/22] Compute sin, cos, sinh, cosh and tanh in Rust, the same
  on every machine
 
 glibc picks its code for these functions by processor and version, and the variants differ in the last bit. On a machine whose choice is not the one the reference values were made with, 98 tests failed. occt-libm follows glibc's algorithms with the rounding of the variants OCCT's values need: sin and cos fused, sincos and the hyperbolic functions not. It is as fast as glibc, and replaces the foreign call to sincos.
@@ -106,7 +106,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  create mode 100644 crates/occt-libm/tests/bits.rs
 
 diff --git a/Cargo.lock b/Cargo.lock
-index 9bcbbdf..51aff92 100644
+index 0641692..f1f0474 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -38,6 +38,7 @@ dependencies = [
@@ -171,9 +171,9 @@ index 9bcbbdf..51aff92 100644
   "occt-intana",
 + "occt-libm",
   "occt-math",
+  "occt-parallel",
   "occt-testkit",
-  "occt-topo",
-@@ -341,6 +349,7 @@ dependencies = [
+@@ -342,6 +350,7 @@ dependencies = [
   "occt-intana",
   "occt-intss",
   "occt-inttools",
@@ -181,7 +181,7 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-prim",
   "occt-projapprox",
-@@ -379,6 +388,7 @@ dependencies = [
+@@ -380,6 +389,7 @@ dependencies = [
   "occt-extrema2",
   "occt-geom",
   "occt-gp",
@@ -189,7 +189,7 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-projapprox",
   "occt-testkit",
-@@ -411,6 +421,7 @@ dependencies = [
+@@ -412,6 +422,7 @@ dependencies = [
  name = "occt-gp"
  version = "0.1.0"
  dependencies = [
@@ -197,7 +197,7 @@ index 9bcbbdf..51aff92 100644
   "occt-testkit",
   "serde_json",
  ]
-@@ -445,6 +456,7 @@ dependencies = [
+@@ -446,6 +457,7 @@ dependencies = [
   "occt-int2d",
   "occt-intana",
   "occt-intss",
@@ -205,7 +205,7 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-mesh",
   "occt-prim",
-@@ -462,6 +474,7 @@ dependencies = [
+@@ -463,6 +475,7 @@ dependencies = [
   "occt-geom",
   "occt-gp",
   "occt-intana",
@@ -213,7 +213,7 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-testkit",
   "serde_json",
-@@ -472,6 +485,7 @@ name = "occt-intana"
+@@ -473,6 +486,7 @@ name = "occt-intana"
  version = "0.1.0"
  dependencies = [
   "occt-gp",
@@ -221,15 +221,15 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-testkit",
   "serde_json",
-@@ -490,6 +504,7 @@ dependencies = [
+@@ -491,6 +505,7 @@ dependencies = [
   "occt-gp",
   "occt-int2d",
   "occt-intana",
 + "occt-libm",
   "occt-math",
+  "occt-parallel",
   "occt-testkit",
-  "occt-topo",
-@@ -517,6 +532,7 @@ dependencies = [
+@@ -519,6 +534,7 @@ dependencies = [
   "occt-int2d",
   "occt-intana",
   "occt-intss",
@@ -237,7 +237,7 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-projapprox",
   "occt-testkit",
-@@ -545,10 +561,15 @@ dependencies = [
+@@ -547,10 +563,15 @@ dependencies = [
   "occt-topo",
  ]
  
@@ -253,7 +253,7 @@ index 9bcbbdf..51aff92 100644
   "occt-testkit",
   "serde_json",
  ]
-@@ -567,6 +588,7 @@ dependencies = [
+@@ -569,6 +590,7 @@ dependencies = [
   "occt-extrema2",
   "occt-geom",
   "occt-gp",
@@ -261,7 +261,7 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-parallel",
   "occt-prim",
-@@ -605,6 +627,7 @@ dependencies = [
+@@ -607,6 +629,7 @@ dependencies = [
   "occt-intana",
   "occt-intss",
   "occt-inttools",
@@ -269,7 +269,7 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-prim",
   "occt-projapprox",
-@@ -630,6 +653,7 @@ dependencies = [
+@@ -632,6 +655,7 @@ dependencies = [
   "occt-geom",
   "occt-gp",
   "occt-gprop",
@@ -277,7 +277,7 @@ index 9bcbbdf..51aff92 100644
   "occt-testkit",
   "occt-topo",
   "serde_json",
-@@ -690,6 +714,7 @@ dependencies = [
+@@ -692,6 +716,7 @@ dependencies = [
   "occt-gp",
   "occt-gprop",
   "occt-io",
@@ -285,7 +285,7 @@ index 9bcbbdf..51aff92 100644
   "occt-mesh",
   "occt-offset",
   "occt-prim",
-@@ -715,6 +740,7 @@ dependencies = [
+@@ -717,6 +742,7 @@ dependencies = [
   "occt-gp",
   "occt-gprop",
   "occt-int2d",
@@ -293,7 +293,7 @@ index 9bcbbdf..51aff92 100644
   "occt-math",
   "occt-shapediff",
   "occt-testkit",
-@@ -757,6 +783,7 @@ dependencies = [
+@@ -759,6 +785,7 @@ dependencies = [
   "occt-gp",
   "occt-gprop",
   "occt-int2d",
@@ -858,13 +858,13 @@ index 7d51438..208c01e 100644
              r.lin = Lin2d::new(Pnt2d::new(u, v), d2d);
              r.done = true;
 diff --git a/crates/occt-extrema2/Cargo.toml b/crates/occt-extrema2/Cargo.toml
-index 031674b..5eb19d5 100644
+index b18f803..839d6bf 100644
 --- a/crates/occt-extrema2/Cargo.toml
 +++ b/crates/occt-extrema2/Cargo.toml
-@@ -7,6 +7,7 @@ publish.workspace = true
- description = "Port of OCCT 8.0.2 Extrema (GenExtPS, ExtPExtS/ExtPRevS, curve/curve, curve/surface, surface/surface), GeomGridEval, IntCurveSurface polyhedral path and BRepExtrema_DistShapeShape"
+@@ -8,6 +8,7 @@ description = "Port of OCCT 8.0.2 Extrema (GenExtPS, ExtPExtS/ExtPRevS, curve/cu
  
  [dependencies]
+ occt-parallel = { path = "../occt-parallel" }
 +occt-libm = { path = "../occt-libm" }
  occt-gp = { path = "../occt-gp" }
  occt-math = { path = "../occt-math" }
@@ -1860,13 +1860,13 @@ index 51580f1..4edc3e7 100644
  
  /// glibc `sincos(x)` -> (sin x, cos x), where OCCT's binary calls `sincos`.
 diff --git a/crates/occt-intss/Cargo.toml b/crates/occt-intss/Cargo.toml
-index 1c2dfe5..98a71e7 100644
+index 81329f6..2eb0e73 100644
 --- a/crates/occt-intss/Cargo.toml
 +++ b/crates/occt-intss/Cargo.toml
-@@ -7,6 +7,7 @@ publish.workspace = true
- description = "Port of OCCT 8.0.2 surface/surface intersection without approximation: IntSurf, IntPatch (data model, ImpImp, PrmPrm), IntImp, IntWalk, IntPolyh, IntStart"
+@@ -8,6 +8,7 @@ description = "Port of OCCT 8.0.2 surface/surface intersection without approxima
  
  [dependencies]
+ occt-parallel = { path = "../occt-parallel" }
 +occt-libm = { path = "../occt-libm" }
  occt-gp = { path = "../occt-gp" }
  occt-math = { path = "../occt-math" }
@@ -2743,7 +2743,7 @@ index 32d9598..f341d68 100644
  occt-parallel = { path = "../occt-parallel" }
  occt-math = { path = "../occt-math" }
 diff --git a/crates/occt-mesh/src/range_splitter.rs b/crates/occt-mesh/src/range_splitter.rs
-index e82af2b..57291be 100644
+index 6e26278..c2b096e 100644
 --- a/crates/occt-mesh/src/range_splitter.rs
 +++ b/crates/occt-mesh/src/range_splitter.rs
 @@ -294,9 +294,9 @@ impl RangeSplitter {
