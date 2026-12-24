@@ -30,6 +30,28 @@ fn step_files_give_the_same_body_back() {
     });
 }
 
+/// After a cut a bore could be written as the outer bound of a face, which is its outline.
+#[test]
+fn the_outline_of_a_face_is_its_outer_bound() {
+    const CORNERS: [&str; 4] = ["0,-11,0", "0,11,0", "0,-11,14", "0,11,14"];
+    // Cut across, so that the edges of the end faces are in no order.
+    all(&[0b0111, 0b1011, 0b1101, 0b1110, 0b1111], |set| {
+        let cuts: String = (0..4).filter(|k| set >> k & 1 == 1).map(|k| format!("b-=box(42,9,7).at({})\n", CORNERS[k])).collect();
+        let src = format!("b=box(40,30,20)\n{cuts}b-=[cylinder(r,42,center=True,axis=X).at(0,y,z) for r,y,z in [[2,-4,5],[1.7,4,5],[3,0,13]]]\nb=b&box(90,90,90).at(42,0,-5)\nexport(b,\"b.step\")");
+        let r = Runner::new(Occt).run(&src, &Options::default());
+        assert!(r.ok(), "{src}\n{r}");
+        let text = String::from_utf8(r.exports[0].bytes.clone()).unwrap();
+        let edges = |bound: &str| {
+            let id = bound.split(',').nth(1).unwrap();
+            let edge_loop = text.lines().find(|l| l.split('=').next().unwrap().trim() == id).unwrap();
+            edge_loop.matches('#').count() - 1
+        };
+        let bounds = |kind: &str| text.lines().filter(|l| l.contains(kind)).map(edges).collect::<Vec<_>>();
+        assert!(bounds("FACE_OUTER_BOUND(").iter().all(|n| *n >= 4), "{src}\n{:?}", bounds("FACE_OUTER_BOUND("));
+        assert_eq!(bounds("FACE_BOUND("), [1; 6], "{src}: three bores in both ends");
+    });
+}
+
 #[test]
 fn meshes_are_closed_and_close_to_the_body() {
     all(&PARTS, |src| {

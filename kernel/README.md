@@ -20,6 +20,7 @@ folder goes away.
 | `0018`, `0021` | draw edges and faces of moved shapes where they are |
 | `0019` | volumes on every processor core |
 | `0020` | rounds and chamfers in almost half the time |
+| `0022` | mark the outline of a face, not a hole in it, as its outer bound in STEP files |
 
 `setup.sh` fetches the public revision into `.kernel` (about 30 MB), applies the patches in order and
 compares the result with `expected-tree`, the git tree that was tested. `[patch]` in `Cargo.toml`
