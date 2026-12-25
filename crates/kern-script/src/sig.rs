@@ -24,13 +24,16 @@ impl Ty {
     pub const PICK: Ty = Ty(512);
     pub const PLANE: Ty = Ty(1024);
     pub const NONE: Ty = Ty(2048);
-    pub const ANY: Ty = Ty(4095);
+    /// Also the kinds of things of a host, which have the bits from [`HOST`] on.
+    pub const ANY: Ty = Ty(u32::MAX);
     pub const NEVER: Ty = Ty(0);
 
     pub fn or(self, o: Ty) -> Ty { Ty(self.0 | o.0) }
     pub fn meets(self, o: Ty) -> bool { self.0 & o.0 != 0 }
+    /// Things of this kind.
+    pub fn thing(kind: u8) -> Ty { Ty(1 << (HOST + u32::from(kind))) }
 
-    fn parse(s: &str) -> Ty {
+    fn parse(s: &str, kinds: &[Kind]) -> Ty {
         s.split('|').fold(Ty::NEVER, |t, w| {
             t.or(match w {
                 "num" => Ty::NUM,
@@ -46,22 +49,30 @@ impl Ty {
                 "none" => Ty::NONE,
                 "any" => Ty::ANY,
                 // Everything that can stand for a set of faces or edges.
-                "sel" => Ty(Ty::SEL.0 | Ty::PICK.0 | Ty::STR.0 | Ty::LIST.0 | Ty::BODY.0),
-                w => panic!("unknown type `{w}` in the vocabulary table"),
+                "sel" => ANY_SEL,
+                w => Ty::thing(kinds.iter().position(|k| k.0 == w).unwrap_or_else(|| panic!("unknown type `{w}` in the vocabulary table")) as u8),
             })
         })
     }
 
-    pub fn text(self) -> String {
+    fn text(self, kinds: &[Kind]) -> String {
         if self == Ty::ANY { return "a value".into(); }
-        if self.0 == Ty::parse("sel").0 { return "a selector such as top, Z or a body's name".into(); }
+        if self == ANY_SEL { return "a selector such as top, Z or a body's name".into(); }
         let names = [
             (Ty::NUM, "a number"), (Ty::BOOL, "True or False"), (Ty::STR, "text"), (Ty::BODY, "a body"), (Ty::SHAPE, "a 2D shape"), (Ty::PATH, "a path"),
             (Ty::ELEM, "an arc or spline"), (Ty::SEL, "a selector"), (Ty::PICK, "a set of faces or edges"), (Ty::PLANE, "a plane"), (Ty::LIST, "a list"), (Ty::NONE, "nothing"),
         ];
-        names.iter().filter(|(t, _)| self.meets(*t)).map(|(_, n)| *n).collect::<Vec<_>>().join(" or ")
+        let things = kinds.iter().enumerate().filter(|(i, _)| self.meets(Ty::thing(*i as u8))).map(|(_, k)| k.1);
+        names.iter().filter(|(t, _)| self.meets(*t)).map(|(_, n)| *n).chain(things).collect::<Vec<_>>().join(" or ")
     }
 }
+
+/// The first bit for the kinds of things of a host.
+const HOST: u32 = 12;
+const ANY_SEL: Ty = Ty(Ty::SEL.0 | Ty::PICK.0 | Ty::STR.0 | Ty::LIST.0 | Ty::BODY.0);
+
+/// A kind of thing: its name in the table, and what to call one, such as `a part`.
+type Kind = (&'static str, &'static str);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need { Required, Optional, Rest }
@@ -75,7 +86,7 @@ pub struct Param {
 
 impl Param {
     /// What it takes, in words.
-    fn wants(&self) -> String { if self.ty == Ty::LIST && ["axis", "normal", "dir", "pull"].contains(&self.name) { "X, Y, Z or [x,y,z]".into() } else { self.ty.text() } }
+    fn wants(&self, w: &Words) -> String { if self.ty == Ty::LIST && ["axis", "normal", "dir", "pull"].contains(&self.name) { "X, Y, Z or [x,y,z]".into() } else { w.text(self.ty) } }
 }
 
 #[derive(Clone, Debug)]
@@ -89,15 +100,23 @@ pub struct Sig {
     pub same: bool,
     /// Takes selectors, so also `r=`, `len=` and the other [`FILTERS`].
     pub selects: bool,
+    /// The host answers it.
+    pub host: bool,
+    /// Does something, so that nobody needs to keep what it gives back.
+    acts: bool,
+    /// What it gives without arguments, if that is something else.
+    bare: Option<Ty>,
+    /// Written without brackets.
+    constant: bool,
 }
 
 /// Named filters that go with selectors.
 pub const FILTERS: [&str; 8] = ["r", "d", "len", "area", "x", "y", "z", "n"];
 
 /// Whether a function or method of that name takes selectors.
-pub fn takes_selectors(name: &str) -> bool { SIGS.iter().any(|s| s.selects && s.name == name) }
+pub fn takes_selectors(name: &str) -> bool { CORE.sigs.iter().any(|s| s.selects && s.name == name) }
 
-/// `recv.name(params) result`. `=` marks an optional parameter, `*` one that takes the rest.
+/// See [`Words::new`].
 const SPEC: &str = "
 box(w:num|list,d:num|list,h:num=,center:bool=) body
 cylinder(r:num=,h:num,d:num=,center:bool=,axis:list=) body
@@ -192,32 +211,97 @@ body.overlap(b:body|list) num
 list.append(x:any) list
 ";
 
-pub static SIGS: LazyLock<Vec<Sig>> = LazyLock::new(|| SPEC.lines().filter(|l| !l.is_empty()).map(parse_sig).collect());
-static BY_NAME: LazyLock<HashMap<&'static str, Vec<&'static Sig>>> = LazyLock::new(|| {
-    let mut m: HashMap<&'static str, Vec<&'static Sig>> = HashMap::new();
-    for s in SIGS.iter() { m.entry(s.name).or_default().push(s); }
-    m
-});
+static CORE: LazyLock<Words> = LazyLock::new(|| Words::table(&[], ""));
 
-fn parse_sig(line: &'static str) -> Sig {
-    let (head, rest) = line.split_once('(').expect("vocabulary line has (");
-    let (params, ret) = rest.split_once(") ").expect("vocabulary line has a result");
-    let (recv, name) = head.split_once('.').map_or((Ty::NEVER, head), |(r, n)| (Ty::parse(r), n));
+/// Every function, method and constant that a script can use: those of the language, and those of
+/// its host if it has one.
+#[derive(Debug)]
+pub struct Words {
+    pub(crate) sigs: Vec<Sig>,
+    by_name: HashMap<&'static str, Vec<usize>>,
+    kinds: Vec<Kind>,
+}
+
+impl Words {
+    /// The language with the words of a host.
+    ///
+    /// `kinds` are the kinds of things that the host has, each with its name in the table and what
+    /// to call one in messages: `("part", "a part")`. In the table every line is a word:
+    ///
+    /// ```text
+    /// part(name:str) part
+    /// part.at(x:num|list=,y:num=) list/same
+    /// track(*points:list|part,w:num=) +list
+    /// board board
+    /// ```
+    ///
+    /// That is `kind.name(parameters) result` for a method, without the kind for a function, and
+    /// only a name and its type for a constant. `=` marks a parameter that can be left out and `*`
+    /// one that takes the rest. A type is one of `num bool str list body shape path any none` or a
+    /// kind, or several with `|`. The result `same` is what the method was called on. `list/same`
+    /// gives a list if there are no arguments, for a word that reads a value and also sets it. `+`
+    /// is for words that do something: their result need not be kept.
+    ///
+    /// # Panics
+    /// If the table has a mistake, or a word that the language has already.
+    pub fn new(kinds: &[(&'static str, &'static str)], table: &'static str) -> Words {
+        assert!(kinds.len() <= (u32::BITS - HOST) as usize, "too many kinds of things");
+        let w = Words::table(kinds, table);
+        for (i, s) in w.sigs.iter().enumerate() {
+            let same = |o: &Sig| o.name == s.name && if s.recv == Ty::NEVER { o.recv == Ty::NEVER } else { o.recv.meets(s.recv) };
+            assert!(!w.sigs[..i].iter().any(same), "`{}` is there twice", s.name);
+        }
+        w
+    }
+
+    pub(crate) fn core() -> &'static Words { &CORE }
+
+    fn table(kinds: &[Kind], host: &'static str) -> Words {
+        let lines = |t: &'static str| t.lines().map(str::trim).filter(|l| !l.is_empty());
+        let sigs: Vec<Sig> = lines(SPEC).map(|l| parse_sig(l, &[], false)).chain(lines(host).map(|l| parse_sig(l, kinds, true))).collect();
+        let mut by_name: HashMap<&'static str, Vec<usize>> = HashMap::new();
+        for (i, s) in sigs.iter().enumerate() { by_name.entry(s.name).or_default().push(i); }
+        Words { sigs, by_name, kinds: kinds.into() }
+    }
+
+    fn named(&self, name: &str) -> impl Iterator<Item = &Sig> { self.by_name.get(name).into_iter().flatten().map(|i| &self.sigs[*i]) }
+    pub(crate) fn function(&self, name: &str) -> Option<&Sig> { self.named(name).find(|s| s.recv == Ty::NEVER) }
+    pub(crate) fn constant(&self, name: &str) -> Option<&Sig> { self.function(name).filter(|s| s.constant) }
+    /// The methods that this can mean for a value of type `ty`: one, or none, if the type is known.
+    /// What other languages call a method counts only for those of the language itself.
+    pub(crate) fn methods(&self, name: &str, ty: Ty) -> Vec<&Sig> {
+        let core = self.named(method_alias(name)).filter(|s| !s.host);
+        core.chain(self.named(name).filter(|s| s.host)).filter(|s| s.recv.meets(ty)).collect()
+    }
+    /// The method of the language itself with this name, whatever it is for.
+    pub(crate) fn core_method(&self, name: &str) -> Option<&Sig> { self.named(method_alias(name)).find(|s| s.recv != Ty::NEVER && !s.host) }
+
+    pub(crate) fn text(&self, ty: Ty) -> String { ty.text(&self.kinds) }
+
+    /// Every name that the host has added, methods with a leading dot: for its documentation, and
+    /// for tests that nothing is missing there.
+    pub fn added(&self) -> Vec<String> { self.sigs.iter().filter(|s| s.host).map(Sig::word).collect() }
+}
+
+fn parse_sig(line: &'static str, kinds: &[Kind], host: bool) -> Sig {
+    let constant = !line.contains('(');
+    let (head, rest) = line.split_once(if constant { ' ' } else { '(' }).expect("a word has a result");
+    let (params, ret) = if constant { ("", rest) } else { rest.split_once(") ").expect("a word has a result") };
+    let (recv, name) = head.split_once('.').map_or((Ty::NEVER, head), |(r, n)| (Ty::parse(r, kinds), n));
     let params: Vec<Param> = params.split(',').filter(|p| !p.is_empty()).map(|p| {
         let (name, ty) = p.split_once(':').expect("parameter has a type");
         let need = if name.starts_with('*') { Need::Rest } else if ty.ends_with('=') { Need::Optional } else { Need::Required };
-        Param { name: name.trim_start_matches('*'), ty: Ty::parse(ty.trim_end_matches('=')), need }
+        Param { name: name.trim_start_matches('*'), ty: Ty::parse(ty.trim_end_matches('='), kinds), need }
     }).collect();
+    let (acts, ret) = ret.strip_prefix('+').map_or((false, ret), |r| (true, r));
+    let (bare, ret) = ret.split_once('/').map_or((None, ret), |(b, r)| (Some(Ty::parse(b, kinds)), r));
     let same = ret == "same";
-    let ret = match ret { "same" => changed(recv), "sel" => Ty::SEL, r => Ty::parse(r) };
-    Sig { recv, name, selects: params.iter().any(|p| p.name == "sel"), params, ret, same }
+    let ret = match ret { "same" => changed(recv), "sel" => Ty::SEL, r => Ty::parse(r, kinds) };
+    Sig { recv, name, selects: params.iter().any(|p| p.name == "sel"), params, ret, same, host, acts, bare, constant }
 }
 
 /// Changing the edges of a body changes the body.
 fn changed(t: Ty) -> Ty { if t.meets(Ty::PICK) { Ty(t.0 & !Ty::PICK.0).or(Ty::BODY) } else { t } }
-
-pub fn function(name: &str) -> Option<&'static Sig> { BY_NAME.get(name)?.iter().find(|s| s.recv == Ty::NEVER).copied() }
-pub fn method(name: &str) -> Option<&'static Sig> { BY_NAME.get(name)?.iter().find(|s| s.recv != Ty::NEVER).copied() }
 
 /// Other names people use for the same argument.
 pub fn param_alias(sig: &Sig, name: &str) -> Option<&'static str> {
@@ -258,6 +342,7 @@ pub fn method_alias(name: &str) -> &str {
 impl Sig {
     /// `fillet(r, sel..., name=)`
     pub fn usage(&self) -> String {
+        if self.constant { return self.name.into(); }
         let mut p: Vec<String> = self.params.iter().map(|p| match p.need {
             Need::Required => p.name.to_string(),
             Need::Optional => format!("{}=", p.name),
@@ -267,9 +352,14 @@ impl Sig {
         format!("{}({})", self.name, p.join(", "))
     }
     /// Bodies can be given a name for later selection.
-    pub fn takes_name(&self) -> bool { self.ret == Ty::BODY || matches!(self.name, "fillet" | "chamfer" | "offset") }
+    pub fn takes_name(&self) -> bool { !self.host && self.ret == Ty::BODY || matches!(self.name, "fillet" | "chamfer" | "offset") }
+    /// A function by its name, a method with a leading dot.
+    pub fn word(&self) -> String { if self.recv == Ty::NEVER { self.name.into() } else { format!(".{}", self.name) } }
+    /// Whether what it gives back need not be kept. `bare` if it was called without arguments.
+    pub fn does(&self, bare: bool) -> bool { self.host && (self.acts || self.same && !(bare && self.bare.is_some())) }
     /// What comes out for a receiver of type `r`.
-    pub fn result(&self, r: Ty) -> Ty {
+    pub fn result(&self, r: Ty, bare: bool) -> Ty {
+        if let Some(t) = self.bare && bare { return t; }
         if self.same { return changed(Ty(r.0 & self.recv.0)); }
         // Each shape in a list gives a body of its own.
         if self.ret == Ty::BODY && self.recv.meets(Ty::LIST) && r.meets(Ty::LIST) { Ty::BODY.or(Ty::LIST) } else { self.ret }
@@ -291,8 +381,10 @@ pub enum Slot {
 /// to write it. Positional arguments may skip to the selectors, so `b.fillet(top, 2)`
 /// works as well as `b.fillet(2, top)`, and take the parameters that names before them left
 /// over.
-pub fn assign(sig: &'static Sig, args: &[(Option<&str>, Ty)]) -> Result<Vec<Slot>, (String, String)> {
+pub fn assign(w: &Words, sig: &Sig, args: &[(Option<&str>, Ty)]) -> Result<Vec<Slot>, (String, String)> {
     let usage = || format!("usage: {}", sig.usage());
+    // `side=back` where text is wanted.
+    let quotes = |p: &Param, ty: Ty| if sig.host && ty == Ty::SEL && p.ty.meets(Ty::STR) { "put the word in quotes".into() } else { usage() };
     let rest = sig.params.iter().position(|p| p.need == Need::Rest);
     let positional = rest.unwrap_or(sig.params.len());
     // Something else than True or False in the place of a switch such as `center` is one too many.
@@ -305,9 +397,9 @@ pub fn assign(sig: &'static Sig, args: &[(Option<&str>, Ty)]) -> Result<Vec<Slot
             while at < positional && used[at] { at += 1; }
             if at < positional && ty.meets(sig.params[at].ty) { used[at] = true; out.push(Slot::Param(at)); continue; }
             if let Some(r) = rest && ty.meets(sig.params[r].ty) { out.push(Slot::Rest); continue; }
-            if at < positional && !switch(&sig.params[at]) { return Err((format!("`{}` of {} must be {}, not {}", sig.params[at].name, sig.name, sig.params[at].wants(), ty.text()), usage())); }
+            if at < positional && !switch(&sig.params[at]) { return Err((format!("`{}` of {} must be {}, not {}", sig.params[at].name, sig.name, sig.params[at].wants(w), w.text(*ty)), quotes(&sig.params[at], *ty))); }
             if sig.name == "hull" && *ty == Ty::BODY { return Err(("hull takes flat shapes, not bodies".into(), "extrude the hull instead: hull(circle(r).at(x,y),circle(r).at(x,y)).extrude(h)".into())); }
-            if let Some(r) = rest { return Err((format!("{} takes {} here, not {}", sig.name, sig.params[r].ty.text(), ty.text()), usage())); }
+            if let Some(r) = rest { return Err((format!("{} takes {} here, not {}", sig.name, w.text(sig.params[r].ty), w.text(*ty)), usage())); }
             let most = match sig.params[..at].iter().filter(|p| !switch(p)).count() { 0 => "no arguments".into(), 1 => "at most 1 argument".into(), n => format!("at most {n} arguments") };
             return Err((format!("{} takes {most}", sig.name), usage()));
         };
@@ -327,7 +419,7 @@ pub fn assign(sig: &'static Sig, args: &[(Option<&str>, Ty)]) -> Result<Vec<Slot
             return Err((format!("{} has no argument `{name}=`", sig.name), fix));
         };
         if used[i] { return Err((format!("`{}` of {} is given twice", sig.params[i].name, sig.name), usage())); }
-        if !ty.meets(sig.params[i].ty) { return Err((format!("`{name}=` of {} must be {}, not {}", sig.name, sig.params[i].wants(), ty.text()), usage())); }
+        if !ty.meets(sig.params[i].ty) { return Err((format!("`{name}=` of {} must be {}, not {}", sig.name, sig.params[i].wants(w), w.text(*ty)), quotes(&sig.params[i], *ty))); }
         used[i] = true;
         out.push(Slot::Param(i));
     }
@@ -337,7 +429,7 @@ pub fn assign(sig: &'static Sig, args: &[(Option<&str>, Ty)]) -> Result<Vec<Slot
     }
     // What the table cannot say.
     let has = |n: &str| sig.params.iter().zip(&used).any(|(p, u)| p.name == n && *u);
-    let one_of = match sig.name { "cylinder" | "sphere" | "circle" => Some("d"), "ngon" => Some("across"), _ => None };
+    let one_of = match sig.name { _ if sig.host => None, "cylinder" | "sphere" | "circle" => Some("d"), "ngon" => Some("across"), _ => None };
     if let Some(other) = one_of {
         if !has("r") && !has(other) { return Err((format!("{} needs `r` or `{other}`", sig.name), usage())); }
         if has("r") && has(other) { return Err((format!("{} got both `r` and `{other}`", sig.name), "give one of them".into())); }
@@ -422,8 +514,8 @@ mod tests {
     #[test]
     fn table_parses_and_names_are_unique() {
         let mut seen = std::collections::HashSet::new();
-        for s in SIGS.iter() { assert!(seen.insert((s.recv == Ty::NEVER, s.name)), "{} twice", s.name); }
-        assert!(SIGS.len() > 80);
-        assert_eq!(method("fillet").unwrap().usage(), "fillet(r, sel..., r=, len=, z=, ...)");
+        for s in &CORE.sigs { assert!(seen.insert((s.recv == Ty::NEVER, s.name)), "{} twice", s.name); }
+        assert!(CORE.sigs.len() > 80);
+        assert_eq!(CORE.core_method("fillet").unwrap().usage(), "fillet(r, sel..., r=, len=, z=, ...)");
     }
 }

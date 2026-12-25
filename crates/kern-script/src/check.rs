@@ -6,16 +6,19 @@ use crate::deep::{SOURCE_LEVELS, deep, no_thread};
 use crate::diag::Diag;
 use crate::eval::{constant, rebound, unknown_function, unknown_method, unknown_name};
 use crate::parse::{self, Parsed};
-use crate::sig::{self, Need, Sig, Slot, Ty};
+use crate::sig::{self, Need, Sig, Slot, Ty, Words};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// All mistakes that can be found without running the script, by line.
-pub fn check(src: &str) -> Vec<Diag> { deep(SOURCE_LEVELS, || check_parsed(&parse::parse_here(src), |_| 0)).unwrap_or_else(|| vec![no_thread()]) }
+pub fn check(src: &str) -> Vec<Diag> { check_in(src, Words::core()) }
+
+/// The same for a script that also uses the words of a host.
+pub fn check_in(src: &str, words: &Words) -> Vec<Diag> { deep(SOURCE_LEVELS, || check_parsed(words, &parse::parse_here(src), |_| 0)).unwrap_or_else(|| vec![no_thread()]) }
 
 /// `part` tells to which part of the script a line belongs.
-pub(crate) fn check_parsed(p: &Parsed, part: impl Fn(u32) -> usize) -> Vec<Diag> {
-    let mut errors = look(p, part).errors;
+pub(crate) fn check_parsed(words: &Words, p: &Parsed, part: impl Fn(u32) -> usize) -> Vec<Diag> {
+    let mut errors = look(words, p, part).errors;
     errors.sort();
     errors.dedup();
     errors
@@ -38,17 +41,18 @@ impl Names {
 }
 
 pub(crate) fn names(p: &Parsed) -> Names {
-    let mut names = look(p, |_| 0).names;
+    let words = Words::core();
+    let mut names = look(words, p, |_| 0).names;
     names.sets.clone_from(&p.unset);
     assigned(&p.stmts, &mut names.sets);
-    rebound(&p.stmts, &mut names.sets);
+    rebound(words, &p.stmts, &mut names.sets);
     names
 }
 
-fn look(p: &Parsed, part: impl Fn(u32) -> usize) -> Checker<'_> {
+fn look<'a>(words: &'a Words, p: &'a Parsed, part: impl Fn(u32) -> usize) -> Checker<'a> {
     let mut later = BTreeSet::new();
     assigned(&p.stmts, &mut later);
-    let mut c = Checker { env: HashMap::new(), defs: HashMap::new(), later, lost: &p.lost, def: None, shown: false, names: Names::default(), errors: p.errors.clone() };
+    let mut c = Checker { words, hosted: false, env: HashMap::new(), defs: HashMap::new(), later, lost: &p.lost, def: None, shown: false, names: Names::default(), errors: p.errors.clone() };
     for i in 0..p.stmts.len() {
         c.shown = shown(&p.stmts, i, &part);
         c.stmt(&p.stmts[i]);
@@ -63,6 +67,9 @@ pub(crate) fn shown(all: &[Stmt], i: usize, part: impl Fn(u32) -> usize) -> bool
 }
 
 struct Checker<'a> {
+    words: &'a Words,
+    /// The outermost method of the last expression may be one of the host.
+    hosted: bool,
     env: HashMap<Name, Ty>,
     defs: HashMap<Name, Arc<Def>>,
     /// Everything assigned at the top level, anywhere in the script.
@@ -83,7 +90,7 @@ impl Checker<'_> {
     fn blur(&mut self, body: &[Stmt], new_too: bool) {
         let mut names = BTreeSet::new();
         assigned(body, &mut names);
-        rebound(body, &mut names);
+        rebound(self.words, body, &mut names);
         for n in names { if new_too || self.env.contains_key(&n) { self.env.insert(n, Ty::ANY); } }
     }
 
@@ -123,7 +130,7 @@ impl Checker<'_> {
             }
             StmtKind::For { vars, iter, body } => {
                 let t = self.expr(iter);
-                if !t.meets(Ty::LIST) { self.err(iter.line, format!("`for` cannot loop over {}", t.text()), "write `for i in range(n):` or loop over a list"); }
+                if !t.meets(Ty::LIST) { self.err(iter.line, format!("`for` cannot loop over {}", self.words.text(t)), "write `for i in range(n):` or loop over a list"); }
                 for v in vars { self.env.insert(v.clone(), Ty::ANY); }
                 self.blur(body, true);
                 self.block(body);
@@ -152,7 +159,8 @@ impl Checker<'_> {
         match &e.kind {
             Kind::Method { name, .. } => {
                 let changes = t.meets(solid) && t != Ty::ANY || matches!(&**name, "append" | "around");
-                if !changes { return; }
+                // The host's own things change by themselves, whatever holds them.
+                if !changes || self.hosted { return; }
                 match e.root_var() {
                     Some(v) => { self.changes(e.line, v); self.env.insert(v.clone(), t); }
                     None if self.shown => {}
@@ -201,10 +209,11 @@ impl Checker<'_> {
         if let Some(t) = self.env.get(n) { return *t; }
         if self.lost.contains(n) || self.def.is_some() && self.later.contains(n) { self.inside(n); return Ty::ANY; }
         if let Some(v) = constant(n) { return v.ty(); }
+        if let Some(s) = self.words.constant(n) { return s.ret; }
         self.need(n);
         if sig::is_word(n) { return Ty::SEL; }
         if self.later.contains(n) { self.err(line, format!("`{n}` is used before it is assigned"), "move the assignment up"); }
-        else { let fix = unknown_name(n, self.env.keys().take(1000).map(|k| &**k)); self.err(line, format!("`{n}` is not defined"), fix); }
+        else { let fix = unknown_name(self.words, n, self.env.keys().take(1000).map(|k| &**k)); self.err(line, format!("`{n}` is not defined"), fix); }
         // Once is enough.
         self.env.insert(n.clone(), Ty::ANY);
         Ty::ANY
@@ -213,8 +222,8 @@ impl Checker<'_> {
     fn args<'e>(&mut self, args: &'e [Arg]) -> Vec<(Option<&'e str>, Ty)> { args.iter().map(|a| (a.name.as_deref(), self.choice(&a.value))).collect() }
 
     /// Whether the arguments fit. Words count as selectors only where the function takes them.
-    fn fits(&mut self, line: u32, s: &'static Sig, args: &[Arg], given: &[(Option<&str>, Ty)]) {
-        let slots = sig::assign(s, given);
+    fn fits(&mut self, line: u32, s: &Sig, args: &[Arg], given: &[(Option<&str>, Ty)]) {
+        let slots = sig::assign(self.words, s, given);
         let selects = |i: usize| slots.as_ref().is_ok_and(|v| match v[i] { Slot::Rest => s.selects, Slot::Param(k) => s.params[k].ty.meets(Ty::SEL) && s.params[k].ty != Ty::ANY, Slot::Filter(_) | Slot::Label => false });
         for (i, a) in args.iter().enumerate() { if !selects(i) { self.value(&a.value); } }
         if let Err((m, f)) = slots { self.err(line, m, f); }
@@ -236,7 +245,7 @@ impl Checker<'_> {
                     match c {
                         Clause::For { vars, iter } => {
                             let t = self.expr(iter);
-                            if !t.meets(Ty::LIST) { self.err(line, format!("`for` cannot loop over {}", t.text()), "write `for i in range(n)` or loop over a list"); }
+                            if !t.meets(Ty::LIST) { self.err(line, format!("`for` cannot loop over {}", self.words.text(t)), "write `for i in range(n)` or loop over a list"); }
                             for v in vars { saved.push((v.clone(), self.env.insert(v.clone(), Ty::ANY))); }
                         }
                         Clause::If(c) => { self.expr(c); }
@@ -262,7 +271,7 @@ impl Checker<'_> {
 
     fn call(&mut self, line: u32, name: &Name, args: &[Arg]) -> Ty {
         let given = self.args(args);
-        let built_in = sig::function(name).filter(|_| !self.defs.contains_key(name) && !(self.def.is_some() && self.later.contains(name)));
+        let built_in = self.words.function(name).filter(|_| !self.defs.contains_key(name) && !(self.def.is_some() && self.later.contains(name)));
         if let Some(s) = built_in { self.fits(line, s, args, &given); return s.ret; }
         for a in args { self.value(&a.value); }
         if self.later.contains(name) { self.inside(name); }
@@ -277,7 +286,7 @@ impl Checker<'_> {
             return Ty::ANY;
         }
         self.need(name);
-        let fix = unknown_function(name, self.defs.keys().map(|k| &**k));
+        let fix = unknown_function(self.words, name, self.defs.keys().map(|k| &**k));
         self.err(line, format!("there is no function `{name}`"), fix);
         Ty::ANY
     }
@@ -290,18 +299,25 @@ impl Checker<'_> {
         let r = self.expr(recv);
         let args_of = args.unwrap_or(&[]);
         let given = self.args(args_of);
-        let name = sig::method_alias(name);
-        let Some(s) = sig::method(name).filter(|s| s.recv.meets(r)) else {
+        let words = self.words;
+        let all = words.methods(name, r);
+        let bare = args_of.is_empty();
+        // More than one only for something of unknown type. Then any that fits will do.
+        let fit = |s: &&&Sig| if args.is_none() { s.params.iter().all(|p| p.need != Need::Required) } else { sig::assign(words, s, &given).is_ok() };
+        let Some(s) = all.iter().find(fit).or(all.last()).copied() else {
             // On something of unknown type, only a name that no type has is surely wrong.
-            self.err(line, if r == Ty::ANY { format!("there is no method `.{name}`") } else { format!("{} has no `.{name}`", r.text()) }, unknown_method(name, r));
+            let name = sig::method_alias(name);
+            self.err(line, if r == Ty::ANY { format!("there is no method `.{name}`") } else { format!("{} has no `.{name}`", words.text(r)) }, unknown_method(words, name, r));
             return Ty::ANY;
         };
         if args.is_none() {
             if s.params.iter().any(|p| p.need == Need::Required) { self.err(line, format!("`.{name}` needs arguments"), format!("write .{}", s.usage())); }
         } else { self.fits(line, s, args_of, &given); }
-        let out = s.result(r);
+        self.hosted = all.iter().any(|s| s.host);
+        if all.len() > 1 { return Ty::ANY; }
+        let out = s.result(r, bare);
         // `at` with a list of points gives a list of copies, and a shape that is pulled in may fall apart.
-        let many = name == "at" && given.first().is_some_and(|a| a.1.meets(Ty::LIST)) || name == "offset" && r.meets(Ty::SHAPE);
+        let many = !s.host && (s.name == "at" && given.first().is_some_and(|a| a.1.meets(Ty::LIST)) || s.name == "offset" && r.meets(Ty::SHAPE));
         if many { out.or(Ty::LIST) } else { out }
     }
 }

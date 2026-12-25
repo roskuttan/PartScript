@@ -11,9 +11,10 @@ use crate::engine::Engine;
 use crate::exec::{Fail, Val};
 use crate::graph::{Op, Site};
 use crate::kernel::Kernel;
-use crate::sig::{self, Need, Sig, Slot, Ty};
+use crate::sig::{self, Need, Sig, Slot, Ty, Words};
 use crate::talk::Whole;
 use crate::value::*;
+use crate::world::{Call, Datum, World};
 use kern_math::{Frame, Vec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -73,8 +74,16 @@ pub struct ExportJob {
 /// Lists inside lists; deeper ones could overflow the stack when dropped.
 const MAX_LIST_DEPTH: u8 = 16;
 
+/// The world that a script runs in.
+pub type Around<'a> = &'a mut (dyn World + 'a);
+
 pub struct Eval<'a, K: Kernel> {
     pub eng: Engine<'a, K>,
+    world: Option<Around<'a>>,
+    words: &'static Words,
+    /// Whether the outermost call of the last expression went to the host, and if so, whether it did
+    /// something.
+    asked: Option<bool>,
     whole: &'a Whole,
     /// So many parts of the script ran before.
     known: usize,
@@ -103,8 +112,9 @@ pub struct Eval<'a, K: Kernel> {
 }
 
 impl<'a, K: Kernel> Eval<'a, K> {
-    pub fn new(eng: Engine<'a, K>, whole: &'a Whole, known: usize, limits: &'a Limits, inputs: &'a BTreeMap<String, Arc<[u8]>>) -> Self {
-        Self { eng, whole, known, limits, inputs, steps: 0, items: 0, depth: 0, globals: HashMap::new(), frames: vec![], callers: vec![], part: 0, quiet: false, shown: false, errors: vec![], out: vec![], exports: vec![], hints: vec![], sized: vec![] }
+    pub fn new(eng: Engine<'a, K>, world: Option<Around<'a>>, whole: &'a Whole, known: usize, limits: &'a Limits, inputs: &'a BTreeMap<String, Arc<[u8]>>) -> Self {
+        let words = world.as_ref().map_or(Words::core(), |w| w.words());
+        Self { eng, world, words, asked: None, whole, known, limits, inputs, steps: 0, items: 0, depth: 0, globals: HashMap::new(), frames: vec![], callers: vec![], part: 0, quiet: false, shown: false, errors: vec![], out: vec![], exports: vec![], hints: vec![], sized: vec![] }
     }
 
     pub fn hint(&mut self, line: u32, msg: String, fix: String) {
@@ -150,6 +160,9 @@ impl<'a, K: Kernel> Eval<'a, K> {
         if self.items > self.limits.items { return self.fatal(line, "lists and text use too much memory", "use smaller lists"); }
         Ok(())
     }
+
+    /// What to call a value in a message.
+    pub fn what(&self, v: &Value) -> String { self.words.text(v.ty()) }
 
     pub fn list(&mut self, line: u32, items: Vec<Value>) -> Ev<Value> {
         self.charge(line, items.len() + 1)?;
@@ -202,7 +215,7 @@ impl<'a, K: Kernel> Eval<'a, K> {
     pub fn number(&mut self, line: u32, v: Value, what: &str) -> Ev<f64> {
         match self.settle(line, v)? {
             Value::Num(x) => Ok(x),
-            v => err(line, format!("{what} must be a number, not {}", v.ty().text()), "give one number"),
+            v => err(line, format!("{what} must be a number, not {}", self.what(&v)), "give one number"),
         }
     }
 
@@ -216,7 +229,7 @@ impl<'a, K: Kernel> Eval<'a, K> {
     pub fn numbers(&mut self, line: u32, v: Value, what: &str) -> Ev<Vec<f64>> {
         match self.settle(line, v)? {
             Value::List(l) => l.items.iter().map(|x| self.number(line, x.clone(), what)).collect(),
-            v => err(line, format!("{what} must be a list of coordinates, not {}", v.ty().text()), "write [x,y,z]"),
+            v => err(line, format!("{what} must be a list of coordinates, not {}", self.what(&v)), "write [x,y,z]"),
         }
     }
 
@@ -236,8 +249,8 @@ impl<'a, K: Kernel> Eval<'a, K> {
             Value::None => Ok(false),
             Value::List(l) => Ok(!l.items.is_empty()),
             Value::Str(s) => Ok(!s.is_empty()),
-            v @ (Value::Body(_) | Value::Shape(_)) => err(line, format!("{} is neither true nor false", v.ty().text()), "compare something, such as b.volume > 0 or b is not None"),
-            v => err(line, format!("{} is neither true nor false", v.ty().text()), "compare something, such as b.volume > 0"),
+            v @ (Value::Body(_) | Value::Shape(_)) => err(line, format!("{} is neither true nor false", self.what(&v)), "compare something, such as b.volume > 0 or b is not None"),
+            v => err(line, format!("{} is neither true nor false", self.what(&v)), "compare something, such as b.volume > 0"),
         }
     }
 
@@ -261,7 +274,7 @@ impl<'a, K: Kernel> Eval<'a, K> {
                     if let Halt::Diag(d) = h { self.report(d); }
                     let mut names = BTreeSet::new();
                     assigned(std::slice::from_ref(s), &mut names);
-                    rebound(std::slice::from_ref(s), &mut names);
+                    rebound(self.words, std::slice::from_ref(s), &mut names);
                     for n in names { self.set(&n, Value::Poison); }
                     if let StmtKind::Return(_) = s.kind { return Ok(Flow::Return(Value::Poison)); }
                 }
@@ -286,7 +299,7 @@ impl<'a, K: Kernel> Eval<'a, K> {
         match self.settle(line, v)? {
             Value::List(l) if l.items.len() == vars.len() => { for (n, v) in vars.iter().zip(&l.items) { self.set(n, v.clone()); } Ok(()) }
             Value::List(l) => err(line, format!("{} names for {} values", vars.len(), l.items.len()), "use as many names as the list has items"),
-            v => err(line, format!("{} cannot be split into {} names", v.ty().text(), vars.len()), "give a list"),
+            v => err(line, format!("{} cannot be split into {} names", self.what(&v), vars.len()), "give a list"),
         }
     }
 
@@ -397,8 +410,12 @@ impl<'a, K: Kernel> Eval<'a, K> {
         }
         let shown = self.shown && self.frames.is_empty();
         let v = self.eval(e)?;
+        let asked = self.asked.filter(|_| matches!(e.kind, Kind::Call { .. } | Kind::Method { .. }));
         match v {
             Value::None => return Ok(()),
+            // The host has done it, or it is an answer to print.
+            _ if asked == Some(true) => return Ok(()),
+            _ if asked.is_some() => {}
             Value::Body(_) | Value::Shape(_) | Value::Path(_) | Value::List(_) if matches!(e.kind, Kind::Method { .. }) && (e.root_var().is_some() || !shown) => {
                 let Some(var) = e.root_var() else { return err(line, "the result of this line is not kept", "write `name = ...`") };
                 self.own(line, var)?;
@@ -410,10 +427,10 @@ impl<'a, K: Kernel> Eval<'a, K> {
         }
         if self.quiet { return Ok(()); }
         if let Value::Body(b) = &v { self.sized.push((line, *b)); }
-        let sep = match &v { Value::Body(_) | Value::Pick(_) => ": ", _ => " = " };
+        let sep = match &v { Value::Body(_) | Value::Pick(_) | Value::Thing(_) => ": ", _ => " = " };
         let mut line_out = vec![];
         if !matches!(v, Value::Str(_)) { line_out.push(Piece::Text(format!("{}{sep}", self.text(e)))); }
-        line_out.push(self.piece(line, v)?);
+        line_out.push(match v { Value::Thing(t) => Piece::Text(self.world.as_mut().map_or(String::new(), |w| w.show(t, true))), v => self.piece(line, v)? });
         self.print(line, line_out)
     }
 
@@ -470,7 +487,8 @@ impl<'a, K: Kernel> Eval<'a, K> {
                 let about = if e.exact { "" } else { "about " };
                 format!("2D shape, area {about}{}, box {about}{}..{}", num(e.area), point(e.min), point(e.max))
             }
-            v @ (Value::Path(_) | Value::Elem(_) | Value::Sel(_) | Value::Plane(_) | Value::Def(_) | Value::Lazy(..) | Value::Poison) => v.ty().text(),
+            Value::Thing(t) => { let s = self.world.as_mut().map_or(String::new(), |w| w.show(t, false)); self.charge(line, s.len())?; s }
+            v @ (Value::Path(_) | Value::Elem(_) | Value::Sel(_) | Value::Plane(_) | Value::Def(_) | Value::Lazy(..) | Value::Poison) => self.what(&v),
         })
     }
 
@@ -527,7 +545,7 @@ impl<'a, K: Kernel> Eval<'a, K> {
                 match self.settle(line, a)? {
                     Value::List(l) => Ok(l.items[index_of(line, i, l.items.len())?].clone()),
                     Value::Pick(_) => err(line, "faces and edges have no index", "select by meaning: top, Z, r=3, near(x,y,z)"),
-                    v => err(line, format!("{} has no items", v.ty().text()), "only lists have an index"),
+                    v => err(line, format!("{} has no items", self.what(&v)), "only lists have an index"),
                 }
             }
             Kind::Slice(a, from, to) => {
@@ -549,9 +567,10 @@ impl<'a, K: Kernel> Eval<'a, K> {
     fn name(&mut self, line: u32, n: &Name) -> Ev<Value> {
         if let Some(v) = self.get(n) { return if matches!(v, Value::Poison) { Err(Halt::Poison) } else { Ok(v.clone()) }; }
         if let Some(v) = constant(n) { return Ok(v); }
+        if let Some(sig) = self.words.constant(n) { return self.ask(line, sig, None, bind(self.words, line, sig, vec![])?); }
         if let Some(s) = crate::build::word(n) { return Ok(Value::Sel(Arc::new(s))); }
         let known = self.frames.last().into_iter().flat_map(|f| f.keys()).chain(self.globals.keys()).map(|k| &**k);
-        let fix = unknown_name(n, known);
+        let fix = unknown_name(self.words, n, known);
         err(line, format!("`{n}` is not defined"), fix)
     }
 
@@ -598,7 +617,7 @@ impl<'a, K: Kernel> Eval<'a, K> {
         match self.settle(line, v)? {
             Value::Num(x) => Ok(Value::Num(-x)),
             v @ Value::List(_) => { let n = self.numbers(line, v, "a direction")?; self.list(line, n.into_iter().map(|x| Value::Num(-x)).collect()) }
-            v => err(line, format!("{} has no negative", v.ty().text()), "use - with numbers and directions"),
+            v => err(line, format!("{} has no negative", self.what(&v)), "use - with numbers and directions"),
         }
     }
 
@@ -652,6 +671,7 @@ impl<'a, K: Kernel> Eval<'a, K> {
             (Value::Str(x), Value::Str(y)) => x == y,
             (Value::None, Value::None) => true,
             (Value::Body(x), Value::Body(y)) => x == y,
+            (Value::Thing(x), Value::Thing(y)) => x == y,
             (Value::List(x), Value::List(y)) => {
                 if x.items.len() != y.items.len() { return Ok(false); }
                 for (p, q) in x.items.iter().zip(&y.items) {
@@ -672,20 +692,22 @@ impl<'a, K: Kernel> Eval<'a, K> {
 
     fn call(&mut self, line: u32, name: &Name, args: &[Arg]) -> Ev<Value> {
         match self.get(name) {
-            Some(Value::Def(d)) => { let d = d.clone(); return self.call_def(line, &d, args); }
+            Some(Value::Def(d)) => { let d = d.clone(); let v = self.call_def(line, &d, args); self.asked = None; return v; }
             Some(Value::Poison) => return Err(Halt::Poison),
             _ => {}
         }
-        let Some(sig) = sig::function(name) else {
-            let fix = unknown_function(name, self.globals.iter().filter(|(_, v)| matches!(v, Value::Def(_))).map(|(k, _)| &**k));
+        let Some(sig) = self.words.function(name) else {
+            let fix = unknown_function(self.words, name, self.globals.iter().filter(|(_, v)| matches!(v, Value::Def(_))).map(|(k, _)| &**k));
             return err(line, format!("there is no function `{name}`"), fix);
         };
         let vals = self.args(args)?;
         if sig.name == "export" { return self.export(line, sig, args, vals); }
-        let b = bind(line, sig, vals)?;
+        let b = bind(self.words, line, sig, vals)?;
+        if sig.host { return self.ask(line, sig, None, b); }
         let label = b.label.clone();
         let v = self.function(line, sig.name, b)?;
         self.label(label, &v);
+        self.asked = None;
         Ok(v)
     }
 
@@ -694,7 +716,7 @@ impl<'a, K: Kernel> Eval<'a, K> {
     fn export(&mut self, line: u32, sig: &'static Sig, args: &[Arg], vals: Vec<(Option<Name>, Value)>) -> Ev<Value> {
         // Parts are named after the script's variables.
         let what = args.iter().find(|a| a.name.as_deref() == Some("b")).or_else(|| args.iter().find(|a| a.name.is_none())).map(|a| &a.value);
-        let mut b = bind(line, sig, vals)?;
+        let mut b = bind(self.words, line, sig, vals)?;
         let Some(file) = b.take("file") else { return err(line, "export needs a file name", "export(b, \"part.step\")") };
         let Value::Str(given) = self.settle(line, file)? else { return err(line, "the file name must be text", "export(b, \"part.step\")") };
         // Only the host says where files go.
@@ -757,23 +779,66 @@ impl<'a, K: Kernel> Eval<'a, K> {
             }
             _ => self.eval(recv)?,
         };
-        let name = sig::method_alias(name);
         let ty = r.ty();
-        let Some(sig) = sig::method(name).filter(|s| s.recv.meets(ty)) else {
-            let fix = unknown_method(name, ty);
-            return err(line, format!("{} has no `.{name}`", ty.text()), fix);
+        let Some(sig) = self.words.methods(name, ty).first().copied() else {
+            let name = sig::method_alias(name);
+            let fix = unknown_method(self.words, name, ty);
+            return err(line, format!("{} has no `.{name}`", self.words.text(ty)), fix);
         };
         let Some(args) = args else {
             // Queries read like properties; anything that takes arguments needs brackets.
             if sig.params.iter().any(|p| p.need == Need::Required) { return err(line, format!("`.{name}` needs arguments"), format!("write .{}", sig.usage())); }
-            return self.run_method(line, sig, r, bind(line, sig, vec![])?, e);
+            return self.run_method(line, sig, r, bind(self.words, line, sig, vec![])?, e);
         };
         let vals = self.args(args)?;
-        let b = bind(line, sig, vals)?;
+        let b = bind(self.words, line, sig, vals)?;
         self.run_method(line, sig, r, b, e)
     }
 
+    /// Has the host answer one of its words.
+    fn ask(&mut self, line: u32, sig: &'static Sig, on: Option<Value>, b: Bound) -> Ev<Value> {
+        let on = match on { Some(v) => Some(self.datum(line, v)?), None => None };
+        let vals = b.vals.into_iter().map(|v| v.map(|v| self.datum(line, v)).transpose()).collect::<Ev<Vec<_>>>()?;
+        let rest = b.rest.into_iter().map(|v| self.datum(line, v)).collect::<Ev<Vec<_>>>()?;
+        self.check_stop(line)?;
+        let call = Call { sig, on, vals, rest };
+        let does = sig.does(call.is_bare());
+        let Some(w) = self.world.as_mut() else { return Err(Halt::Poison) };
+        let v = w.call(call).map_err(|(m, f)| Halt::Diag(Diag::new(line, m).fix(f)))?;
+        let v = self.value(line, v)?;
+        self.asked = Some(does);
+        Ok(v)
+    }
+
+    fn datum(&mut self, line: u32, v: Value) -> Ev<Datum> {
+        Ok(match self.settle(line, v)? {
+            Value::None => Datum::None,
+            Value::Num(x) => Datum::Num(x),
+            Value::Bool(b) => Datum::Bool(b),
+            Value::Str(s) => Datum::Text(s),
+            Value::List(l) => { self.charge(line, l.items.len())?; Datum::List(l.items.iter().map(|v| self.datum(line, v.clone())).collect::<Ev<_>>()?) }
+            Value::Shape(p) => Datum::Shape(p),
+            Value::Path(p) => Datum::Path(p),
+            Value::Thing(t) => Datum::Thing(t),
+            v => return err(line, format!("{} cannot be used here", self.what(&v)), "give a number, text, a 2D shape or a list of them"),
+        })
+    }
+
+    fn value(&mut self, line: u32, d: Datum) -> Ev<Value> {
+        Ok(match d {
+            Datum::None => Value::None,
+            Datum::Num(x) => Value::Num(x),
+            Datum::Bool(b) => Value::Bool(b),
+            Datum::Text(s) => { self.charge(line, s.len())?; Value::Str(s) }
+            Datum::List(l) => { let l = l.into_iter().map(|d| self.value(line, d)).collect::<Ev<Vec<_>>>()?; self.list(line, l)? }
+            Datum::Shape(p) => Value::Shape(p),
+            Datum::Path(p) => Value::Path(p),
+            Datum::Thing(t) => Value::Thing(t),
+        })
+    }
+
     fn run_method(&mut self, line: u32, sig: &'static Sig, recv: Value, mut b: Bound, e: &Expr) -> Ev<Value> {
+        if sig.host { return self.ask(line, sig, Some(recv), b); }
         let label = b.label.clone();
         // The selectors as written, for messages.
         let given = if let Kind::Method { args: Some(a), .. } = &e.kind { a.as_slice() } else { &[] };
@@ -782,20 +847,22 @@ impl<'a, K: Kernel> Eval<'a, K> {
         if let Some(a) = given.iter().find(|a| a.name.as_deref() == Some("on")) { b.on_text = self.text(&a.value).into(); }
         let v = self.apply(line, sig.name, recv, b, text.into())?;
         self.label(label, &v);
+        self.asked = None;
         Ok(v)
     }
 }
 
 /// Variables that a method statement such as `b.fillet(2)` changes.
-pub fn rebound(body: &[Stmt], out: &mut BTreeSet<Name>) {
+pub fn rebound(w: &Words, body: &[Stmt], out: &mut BTreeSet<Name>) {
     for s in body {
         match &s.kind {
             StmtKind::Expr(e @ Expr { kind: Kind::Method { name, .. }, .. }) => {
-                let query = sig::method(sig::method_alias(name)).is_some_and(|s| !s.ret.meets(Ty::BODY.or(Ty::SHAPE)) && !matches!(s.name, "around" | "append"));
+                // What only a host has changes things, not variables.
+                let query = w.core_method(name).map_or(!w.methods(name, Ty::ANY).is_empty(), |s| !s.ret.meets(Ty::BODY.or(Ty::SHAPE)) && !matches!(s.name, "around" | "append"));
                 if !query { out.extend(e.root_var().cloned()); }
             }
-            StmtKind::If { arms, other } => { arms.iter().for_each(|(_, b)| rebound(b, out)); rebound(other, out); }
-            StmtKind::For { body, .. } | StmtKind::While { body, .. } => rebound(body, out),
+            StmtKind::If { arms, other } => { arms.iter().for_each(|(_, b)| rebound(w, b, out)); rebound(w, other, out); }
+            StmtKind::For { body, .. } | StmtKind::While { body, .. } => rebound(w, body, out),
             _ => {}
         }
     }
@@ -823,39 +890,39 @@ pub fn constant(n: &str) -> Option<Value> {
     })
 }
 
-pub fn unknown_name<'n>(n: &str, known: impl Iterator<Item = &'n str>) -> String {
-    let mut all: Vec<&str> = known.chain(sig::WORDS).chain(sig::CONSTANTS).collect();
+pub fn unknown_name<'n>(w: &Words, n: &str, known: impl Iterator<Item = &'n str>) -> String {
+    let mut all: Vec<&str> = known.chain(sig::WORDS).chain(sig::CONSTANTS).chain(w.sigs.iter().filter(|s| w.constant(s.name).is_some()).map(|s| s.name)).collect();
     all.sort_unstable();
     if let Some(c) = closest(n, all) { return format!("did you mean `{c}`?"); }
     if let Some(f) = sig::foreign(n) { return format!("write {f}"); }
-    if let Some(s) = sig::function(n) { return format!("call it: {}", s.usage()); }
+    if let Some(s) = w.function(n) { return format!("call it: {}", s.usage()); }
     format!("assign it first: {n} = ...")
 }
 
-pub fn unknown_function<'n>(n: &str, defs: impl Iterator<Item = &'n str>) -> String {
+pub fn unknown_function<'n>(w: &Words, n: &str, defs: impl Iterator<Item = &'n str>) -> String {
     if let Some(f) = sig::foreign(n) { return format!("write {f}"); }
-    if let Some(s) = sig::method(sig::method_alias(n)) { return format!("it is a method: write b.{}", s.usage()); }
-    let mut all: Vec<&str> = defs.chain(sig::SIGS.iter().filter(|s| s.recv == Ty::NEVER).map(|s| s.name)).collect();
+    if let Some(s) = w.methods(n, Ty::ANY).first() { return format!("it is a method: write {}.{}", if s.host { "x" } else { "b" }, s.usage()); }
+    let mut all: Vec<&str> = defs.chain(w.sigs.iter().filter(|s| s.recv == Ty::NEVER).map(|s| s.name)).collect();
     all.sort_unstable();
     closest(n, all).map_or("define it with `def`, or combine box, cylinder, extrude and revolve".into(), |c| format!("did you mean `{c}`?"))
 }
 
-pub fn unknown_method(name: &str, ty: Ty) -> String {
-    let fits: Vec<&str> = sig::SIGS.iter().filter(|s| s.recv.meets(ty)).map(|s| s.name).collect();
+pub fn unknown_method(w: &Words, name: &str, ty: Ty) -> String {
+    let fits: Vec<&str> = w.sigs.iter().filter(|s| s.recv.meets(ty)).map(|s| s.name).collect();
     if name == "workplane" { return "use .hole(d, on=top), or shape.on(b, top)".into(); }
     if ty == Ty::PICK && matches!(name, "edges" | "faces") { return "give all selectors at once: b.edges(top, circle)".into(); }
-    if ty == Ty::LIST && sig::method(name).is_some_and(|s| s.recv.meets(Ty::BODY)) { return "join the bodies first: union(list)".into(); }
+    if ty == Ty::LIST && w.core_method(name).is_some_and(|s| s.recv.meets(Ty::BODY)) { return "join the bodies first: union(list)".into(); }
     if ty == Ty::SHAPE && name == "shell" { return "for a wall of 2 write s-s.offset(-2)".into(); }
-    if ty == Ty::SHAPE && sig::method(name).is_some_and(|s| s.recv.meets(Ty::BODY)) { return "extrude or revolve the shape first".into(); }
+    if ty == Ty::SHAPE && w.core_method(name).is_some_and(|s| s.recv.meets(Ty::BODY)) { return "extrude or revolve the shape first".into(); }
     if let Some(c) = closest(name, fits.iter().copied()) { return format!("did you mean .{c}?"); }
-    if let Some(s) = sig::function(name) { return format!("it is a function: write {}", s.usage()); }
+    if let Some(s) = w.function(name) { return format!("it is a function: write {}", s.usage()); }
     if fits.is_empty() { return "it has no methods".into(); }
     format!("it has {}", fits.iter().take(14).copied().collect::<Vec<_>>().join(", "))
 }
 
-pub fn bind(line: u32, sig: &'static Sig, vals: Vec<(Option<Name>, Value)>) -> Ev<Bound> {
+pub fn bind(w: &Words, line: u32, sig: &'static Sig, vals: Vec<(Option<Name>, Value)>) -> Ev<Bound> {
     let types: Vec<(Option<&str>, Ty)> = vals.iter().map(|(n, v)| (n.as_deref(), v.ty())).collect();
-    let slots = sig::assign(sig, &types).map_err(|(m, f)| Halt::Diag(Diag::new(line, m).fix(f)))?;
+    let slots = sig::assign(w, sig, &types).map_err(|(m, f)| Halt::Diag(Diag::new(line, m).fix(f)))?;
     let mut b = Bound { sig, vals: vec![None; sig.params.len()], rest: vec![], filters: vec![], label: None, slots, on_text: "on=".into() };
     for (i, (_, v)) in vals.into_iter().enumerate() {
         match b.slots[i] {

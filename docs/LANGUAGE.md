@@ -519,3 +519,24 @@ same result as a fresh run. `Runner::go_on` runs a `Talk`, a script that was sen
 `check` finds mistakes without running, `format` gives the canonical style. `Options` holds the
 limits, the cancel flag, the export folder, the input files for `load` and the threads to use. A
 kernel is connected by implementing the `Kernel` trait; `Recorder` is a stand-in for tests.
+
+### Words of your own
+
+A program that uses the language can add words for its own things, such as the parts of a circuit
+board. It lists them in a `Words` table, answers them as a `World`, and runs scripts with
+`Runner::run_in(world,source,options)`. The checker, the messages and the hints then know them like
+the built-in words, and 2D shapes, paths and lists go in and out. `check_in` finds mistakes without
+running.
+
+```text
+item(name:str) item                    a function; its result has to be used
+put(name:str,x:num|item,side:str=) +item    + it does something, so the result need not be used
+shelf shelf                            without brackets: a constant
+items(name:str=) list
+item.at(x:num|list=,y:num=) list/same  a method: `i.at` reads a list, `i.at(3,4)` sets and gives the item
+item.drop() +none
+```
+
+Each call reaches the host once, in the order of the script. If the report has errors, some calls
+may have been made: a host that wants all or nothing takes them back. `tests/world.rs` is a small
+host.
