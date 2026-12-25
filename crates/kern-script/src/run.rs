@@ -4,12 +4,14 @@ use crate::check;
 use crate::deep::{SOURCE_LEVELS, deep, no_thread};
 use crate::diag::{Diag, num, point};
 use crate::engine::{Cache, Engine, Stats};
-use crate::eval::{Eval, ExportJob, Limits, Piece};
+use crate::eval::{Around, Eval, ExportJob, Limits, Piece};
 use crate::exec::{Fail, Val};
 use crate::kernel::{Cancel, Ctx, ErrorKind, Format, Kernel, Part};
 use crate::rounded;
+use crate::sig::Words;
 use crate::talk::{Talk, Whole};
 use crate::value::{NodeId, Value};
+use crate::world::World;
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -97,23 +99,26 @@ impl<K: Kernel> Runner<K> {
     /// Entries and bytes held.
     pub fn cache_size(&self) -> (usize, usize) { (self.cache.len(), self.cache.bytes()) }
 
-    pub fn run(&mut self, src: &str, opt: &Options) -> Report<K::Body> { self.run_whole(&Whole::new(&[src]), 0, opt) }
+    pub fn run(&mut self, src: &str, opt: &Options) -> Report<K::Body> { self.run_whole(&Whole::new(&[src]), 0, opt, None) }
+
+    /// Runs a script that can also use the words of a host.
+    pub fn run_in(&mut self, world: &mut dyn World, src: &str, opt: &Options) -> Report<K::Body> { self.run_whole(&Whole::new(&[src]), 0, opt, Some(world)) }
 
     /// Runs a script that was sent in parts. Those that ran before are carried out again, mostly
     /// from the cache, but print and export nothing. Lines are counted from the start of the
     /// last part; lines of earlier parts are quoted instead.
-    pub fn go_on(&mut self, talk: &Talk, opt: &Options) -> Report<K::Body> { self.run_whole(&Whole::new(&talk.parts()), talk.known(), opt) }
+    pub fn go_on(&mut self, talk: &Talk, opt: &Options) -> Report<K::Body> { self.run_whole(&Whole::new(&talk.parts()), talk.known(), opt, None) }
 
-    fn run_whole(&mut self, whole: &Whole, known: usize, opt: &Options) -> Report<K::Body> {
+    fn run_whole(&mut self, whole: &Whole, known: usize, opt: &Options, world: Option<Around<'_>>) -> Report<K::Body> {
         let levels = SOURCE_LEVELS.max(opt.limits.depth as usize);
-        let mut r = deep(levels, || self.run_here(whole, known, opt)).unwrap_or_else(|| Report { errors: vec![no_thread()], ..Report::empty() });
+        let mut r = deep(levels, || self.run_here(whole, known, opt, world)).unwrap_or_else(|| Report { errors: vec![no_thread()], ..Report::empty() });
         for d in r.errors.iter_mut().chain(&mut r.warnings) { count_lines(d, whole); }
         let old = whole.before(whole.starts.len() - 1);
         for o in &mut r.output { o.0 = o.0.saturating_sub(old); }
         r
     }
 
-    fn run_here(&mut self, whole: &Whole, known: usize, opt: &Options) -> Report<K::Body> {
+    fn run_here(&mut self, whole: &Whole, known: usize, opt: &Options, world: Option<Around<'_>>) -> Report<K::Body> {
         let mut report = Report::empty();
         let src = &whole.src;
         if src.len() > opt.limits.source_bytes {
@@ -121,12 +126,13 @@ impl<K: Kernel> Runner<K> {
             return report;
         }
         let parsed = whole.parse();
-        report.errors = check::check_parsed(&parsed, |l| whole.part(l));
+        let alone = world.is_none();
+        report.errors = check::check_parsed(world.as_ref().map_or(Words::core(), |w| w.words()), &parsed, |l| whole.part(l));
         if !report.errors.is_empty() { return report; }
 
         let cancel = opt.cancel.for_run(opt.limits.time.map(|t| Instant::now() + t));
         let engine = Engine::new(&self.kernel, &mut self.cache, cancel, opt.limits.body_bytes, opt.pool.as_deref());
-        let mut ev = Eval::new(engine, whole, known, &opt.limits, &opt.inputs);
+        let mut ev = Eval::new(engine, world.map(|w| w as _), whole, known, &opt.limits, &opt.inputs);
         ev.script(&parsed.stmts);
 
         let held = held_bodies(ev.globals.iter());
@@ -157,7 +163,8 @@ impl<K: Kernel> Runner<K> {
         let old = whole.before(known);
         report.warnings.retain(|d| d.line > old || d.caller.is_some_and(|l| l > old));
         let said: Vec<u32> = report.warnings.iter().flat_map(|w| w.caller.into_iter().chain([w.line])).collect();
-        report.warnings.extend(rounded::numbers(whole, known, &said));
+        // The numbers of a host may well be measured ones.
+        if alone { report.warnings.extend(rounded::numbers(whole, known, &said)); }
         // An odd size is only the effect of a rounded number. The warnings about causes have a hint.
         if report.warnings.iter().all(|w| w.fix.is_none()) { report.warnings.extend(odd_size(&ev, whole)); }
         report.warnings.sort();
@@ -240,17 +247,18 @@ fn result_text<K: Kernel>(eng: &Engine<'_, K>, n: NodeId) -> Option<String> {
 }
 
 fn export<K: Kernel>(report: &mut Report<K::Body>, ev: &Eval<'_, K>, opt: &Options) {
+    let (eng, jobs) = (&ev.eng, &ev.exports);
     let one = |e: &ExportJob| {
         let fail = |m: String, fix: Option<String>| Diag { fix, ..Diag::new(e.line, format!("export: {m}")) };
-        let bodies: Vec<Arc<Vec<K::Body>>> = e.parts.iter().filter_map(|(_, n)| match &ev.eng.get(*n)?.val { Ok(Val::Body(b)) => Some(b.clone()), Ok(_) | Err(Fail::Op { .. } | Fail::Input | Fail::Cancelled) => None }).collect();
+        let bodies: Vec<Arc<Vec<K::Body>>> = e.parts.iter().filter_map(|(_, n)| match &eng.get(*n)?.val { Ok(Val::Body(b)) => Some(b.clone()), Ok(_) | Err(Fail::Op { .. } | Fail::Input | Fail::Cancelled) => None }).collect();
         if bodies.len() != e.parts.len() { return Err(fail("a body is missing".into(), None)); }
         let parts: Vec<Part<'_, K::Body>> = e.parts.iter().zip(&bodies).map(|((name, _), b)| Part { name, bodies: b }).collect();
         let Some(format) = format_of(&e.file) else { return Err(fail("unknown file type".into(), None)) };
-        let cx = Ctx::new(0, ev.eng.cancel.clone());
-        let bytes = ev.eng.kernel().write(&cx, format, &parts).map_err(|k| if k.kind == ErrorKind::Cancelled { Diag::new(0, "cancelled") } else { fail(k.message, k.hint) })?;
+        let cx = Ctx::new(0, eng.cancel.clone());
+        let bytes = eng.kernel().write(&cx, format, &parts).map_err(|k| if k.kind == ErrorKind::Cancelled { Diag::new(0, "cancelled") } else { fail(k.message, k.hint) })?;
         Ok(ExportFile { name: e.file.clone(), bytes, path: None })
     };
-    let made: Vec<Result<ExportFile, Diag>> = ev.eng.in_pool(|| ev.exports.par_iter().map(one).collect());
+    let made: Vec<Result<ExportFile, Diag>> = eng.in_pool(|| jobs.par_iter().map(one).collect());
     let mut files = vec![];
     for m in made { match m { Ok(f) => files.push(f), Err(d) => report.errors.push(d) } }
     if !report.errors.is_empty() { report.errors.dedup(); return; }

@@ -3,6 +3,7 @@ use crate::kernel::{Path, Profile};
 use crate::select::{Sel, What};
 use crate::shape::Elem;
 use crate::sig::Ty;
+use crate::world::Thing;
 use kern_math::{Frame, Vec3};
 use std::sync::Arc;
 
@@ -52,6 +53,8 @@ pub enum Value {
     /// The result of a query that has not run yet.
     Lazy(NodeId, Ty),
     Def(Arc<Def>),
+    /// Something of the host's.
+    Thing(Thing),
     /// Stands for a result that an earlier, reported error made impossible.
     Poison,
 }
@@ -73,6 +76,7 @@ impl Value {
             Value::Plane(_) => Ty::PLANE,
             Value::Lazy(_, t) => *t,
             Value::Def(_) => Ty::NEVER,
+            Value::Thing(t) => Ty::thing(t.kind),
             Value::Poison => Ty::ANY,
         }
     }

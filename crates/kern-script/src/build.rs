@@ -211,7 +211,7 @@ impl<K: Kernel> Eval<'_, K> {
                 Ok(out)
             }
             Value::Shape(_) => err(line, format!("{what} is a 2D shape, not a body"), "extrude it first: shape.extrude(h)"),
-            v => err(line, format!("{what} is {}, not a body", v.ty().text()), "give a body"),
+            v => err(line, format!("{what} is {}, not a body", self.what(&v)), "give a body"),
         }
     }
 
@@ -258,7 +258,7 @@ impl<K: Kernel> Eval<'_, K> {
                 if b.is_empty() { return err(line, "the list of bodies to select by is empty", "use another selector"); }
                 Sel::Feature(Feat::Of(b))
             }
-            v => return err(line, format!("{} is not a selector", v.ty().text()), "use words such as top, Z, round, r=3, or the name of a body"),
+            v => return err(line, format!("{} is not a selector", self.what(&v)), "use words such as top, Z, round, r=3, or the name of a body"),
         })
     }
 
@@ -356,8 +356,8 @@ impl<K: Kernel> Eval<'_, K> {
             _ if has_shape(&a) || has_shape(&b) => self.combine_flat(line, op, a, b),
             (Value::List(_), Value::Num(_)) | (Value::Num(_), Value::List(_)) => err(line, format!("`{}` does not work on a list and a number", op.text()), "write [x*2 for x in list]"),
             (Value::List(_), Value::List(_)) => err(line, format!("`{}` does not work on lists", op.text()), "work on the items: a[0]-b[0], or [p-q for p,q in zip(a,b)]"),
-            (Value::Bool(_), Value::Num(_)) | (Value::Num(_), Value::Bool(_)) => err(line, format!("`{}` does not work on {} and {}", op.text(), a.ty().text(), b.ty().text()), "choose a number: x if test else y"),
-            _ => err(line, format!("`{}` does not work on {} and {}", op.text(), a.ty().text(), b.ty().text()), "check the two values"),
+            (Value::Bool(_), Value::Num(_)) | (Value::Num(_), Value::Bool(_)) => err(line, format!("`{}` does not work on {} and {}", op.text(), self.what(&a), self.what(&b)), "choose a number: x if test else y"),
+            _ => err(line, format!("`{}` does not work on {} and {}", op.text(), self.what(&a), self.what(&b)), "check the two values"),
         }
     }
 
@@ -396,7 +396,7 @@ impl<K: Kernel> Eval<'_, K> {
                 for v in &l.items { out.extend(self.shapes(line, v.clone(), what)?); }
                 Ok(out)
             }
-            v => err(line, format!("{what} is {}, not a 2D shape", v.ty().text()), "combine 2D shapes with 2D shapes"),
+            v => err(line, format!("{what} is {}, not a 2D shape", self.what(&v)), "combine 2D shapes with 2D shapes"),
         }
     }
 
@@ -430,7 +430,7 @@ impl<K: Kernel> Eval<'_, K> {
         fn odd(v: &Value) -> Option<&Value> { match v { Value::List(l) => l.items.iter().find_map(odd), Value::Shape(_) | Value::Poison => None, v => Some(v) } }
         match odd(&recv) {
             Some(Value::Body(_)) => return err(line, format!("a list of bodies has no `.{name}`"), "join the bodies first: union(list)"),
-            Some(v) => return err(line, format!("`.{name}` needs a body or 2D shapes, not a list with {}", v.ty().text()), "start from box, cylinder, rect, circle, ..."),
+            Some(v) => return err(line, format!("`.{name}` needs a body or 2D shapes, not a list with {}", self.what(v)), "start from box, cylinder, rect, circle, ..."),
             None => {}
         }
         if b.label.is_some() { return err(line, "a 2D shape takes no name=", "name the body instead: .extrude(h,name=\"...\")"); }
@@ -535,7 +535,7 @@ impl<K: Kernel> Eval<'_, K> {
             v if lazy_list(&v) => { let v = self.settle(line, v)?; return self.hull_parts(line, v, shapes, points); }
             Value::List(l) if l.items.first().is_some_and(is_number) => points.push(self.point(line, Value::List(l), "a point of hull")?),
             Value::List(l) => for v in &l.items { self.hull_parts(line, v.clone(), shapes, points)?; },
-            v => return err(line, format!("hull works on 2D shapes, not on {}", v.ty().text()), "extrude afterwards: hull(circle(10),circle(5).at(40,0)).extrude(8)"),
+            v => return err(line, format!("hull works on 2D shapes, not on {}", self.what(&v)), "extrude afterwards: hull(circle(10),circle(5).at(40,0)).extrude(8)"),
         }
         Ok(())
     }
@@ -667,7 +667,7 @@ impl<K: Kernel> Eval<'_, K> {
                 let mut todo: Vec<Value> = std::mem::take(&mut b.rest).into_iter().rev().collect();
                 while let Some(v) = todo.pop() {
                     self.charge(line, 1)?;
-                    match v { Value::Shape(p) => profiles.push(p), Value::List(l) => todo.extend(l.items.iter().rev().cloned()), v => return err(line, format!("loft takes 2D shapes, not {}", v.ty().text()), "loft(rect(20,20), circle(5).at(0,0,30))") }
+                    match v { Value::Shape(p) => profiles.push(p), Value::List(l) => todo.extend(l.items.iter().rev().cloned()), v => return err(line, format!("loft takes 2D shapes, not {}", self.what(&v)), "loft(rect(20,20), circle(5).at(0,0,30))") }
                 }
                 if profiles.len() < 2 { return err(line, "loft needs at least 2 shapes", "loft(rect(20,20), circle(5).at(0,0,30))"); }
                 self.body(line, Op::Loft { profiles, ruled })
@@ -752,7 +752,7 @@ impl<K: Kernel> Eval<'_, K> {
                     Value::List(l) => Ok(Value::Num(l.items.len() as f64)),
                     Value::Str(s) => Ok(Value::Num(s.chars().count() as f64)),
                     Value::Pick(p) => self.count(line, &p),
-                    v => err(line, format!("{} has no length", v.ty().text()), "give a list"),
+                    v => err(line, format!("{} has no length", self.what(&v)), "give a list"),
                 }
             }
             "range" => {
@@ -810,7 +810,7 @@ impl<K: Kernel> Eval<'_, K> {
 
     fn take_list(&mut self, line: u32, b: &mut Bound, name: &str) -> Ev<Arc<List>> {
         let v = b.take(name).unwrap_or(Value::None);
-        match self.settle(line, v)? { Value::List(l) => Ok(l), v => err(line, format!("{} is not a list", v.ty().text()), "give a list") }
+        match self.settle(line, v)? { Value::List(l) => Ok(l), v => err(line, format!("{} is not a list", self.what(&v)), "give a list") }
     }
 
     /// The volume that two bodies share. A body of it would be an error if there is none.
@@ -845,7 +845,7 @@ impl<K: Kernel> Eval<'_, K> {
             }
             Value::List(l) => { let v = l.items.iter().map(|v| self.moved(line, v, t)).collect::<Ev<Vec<_>>>()?; self.list(line, v)? }
             Value::Poison => return Err(Halt::Poison),
-            v => return err(line, format!("{} cannot be moved", v.ty().text()), "move bodies, 2D shapes, paths and points"),
+            v => return err(line, format!("{} cannot be moved", self.what(v)), "move bodies, 2D shapes, paths and points"),
         })
     }
 

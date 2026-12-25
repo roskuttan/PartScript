@@ -111,6 +111,12 @@ pub enum Seg2 {
     Ellipse { center: Point2, a: Vec2, b: Vec2 },
 }
 
+impl Seg2 {
+    /// Points along a spline or ellipse, ends included, for a host that has only lines and arcs.
+    /// `None` for the other pieces.
+    pub fn points(&self) -> Option<Vec<Point2>> { crate::flat::free(self).then(|| crate::flat::rough(self)) }
+}
+
 /// A closed planar region: points are `frame.to_world([x, y, 0])`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile {

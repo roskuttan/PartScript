@@ -30,21 +30,24 @@ mod table;
 mod talk;
 mod trim;
 mod value;
+pub mod world;
 
-pub use check::check;
+pub use check::{check, check_in};
 pub use diag::Diag;
 pub use engine::Stats;
 pub use eval::Limits;
 pub use format::format;
+pub use kern_math as math;
 pub use kernel::{Cancel, Ctx, Kernel, KernelError};
 pub use parse::{Parsed, parse};
 pub use recorder::{Recorder, Solid};
 pub use run::{ExportFile, Options, Report, Runner, format_of};
 pub use talk::Talk;
+pub use world::{Words, World};
 
 /// Every name the language defines, for editors and tests: functions, methods (with a
 /// leading dot), selector words and constants.
 pub fn vocabulary() -> Vec<String> {
-    let calls = sig::SIGS.iter().map(|s| if s.recv == sig::Ty::NEVER { s.name.to_string() } else { format!(".{}", s.name) });
+    let calls = Words::core().sigs.iter().map(sig::Sig::word);
     calls.chain(sig::WORDS.iter().chain(&sig::CONSTANTS).map(|w| w.to_string())).collect()
 }
